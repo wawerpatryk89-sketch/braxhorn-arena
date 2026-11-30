@@ -28,13 +28,12 @@ static class ClinchParityRunner
         m=Match();m.Advance(1900);Check(!m.ClinchActive&&!m.Player.Locked,"timeout releases both actors");
         m=Match();m.UseCpu(1,CpuLevel.Normal);m.Advance(700);Check(!m.ClinchActive,"CPU uses normal break command after reaction window");
         m=Match(false);m.Advance(61000);Check(m.Phase==MatchPhase.RoundOver||m.Phase==MatchPhase.Countdown||m.Phase==MatchPhase.Complete,"round timer cannot be blocked by clinch");Check(!m.ClinchActive,"round end clears clinch");
-        m=Match();m.EnableAdventure();Check(!m.ClinchActive,"exploration clears hold state");
         for(var side=0;side<2;side++)
         {
             var pick=side;var calls=0;m=Match(random:()=>++calls==1?(pick==0?.2:.8):calls==2?.8:.2);m.UseCpu(0);m.UseCpu(1);m.Advance(700);
             var actor=-1;while(m.TryDequeue(out var e))if(e.Kind=="grab")actor=e.Actor;
             Check(actor==side,"spectator clinch can choose CPU side "+side+" (actual "+actor+")");
         }
-        Console.WriteLine("PASS "+count+" clinch checks: non-damaging contact, source pose time, break/throw inputs, pause, timeout, CPU and adventure reset. Dynamic hand IK remains unvalidated.");
+        Console.WriteLine("PASS "+count+" clinch checks: non-damaging contact, source pose time, break/throw inputs, pause, timeout, CPU. Dynamic hand IK remains unvalidated.");
     }
 }

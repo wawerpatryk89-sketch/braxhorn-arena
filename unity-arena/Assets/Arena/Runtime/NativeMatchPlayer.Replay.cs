@@ -15,7 +15,7 @@ namespace Braxhorn.Arena
         void ResetReplay(){replay.Clear();replayRound=0;replayAttempted=false;if(replaySkip)replaySkip.SetActive(false);}
         void CaptureReplay()
         {
-            if(adventure!=null||match.Training||replay.Active)return;
+            if(match.Training||replay.Active)return;
             if(replayRound!=match.Round){replay.Clear();replayRound=match.Round;}
             if(match.Phase==MatchPhase.Countdown)return;
             if(match.Player.Hp<=0||match.Opponent.Hp<=0)replay.Mark(match.SimulationMs);

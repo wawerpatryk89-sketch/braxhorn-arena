@@ -89,10 +89,10 @@ namespace Braxhorn.Arena
         void BuildModesMenu()
         {
             MenuHeading(menuModes,"WYBIERZ TRYB GRY");
-            var art=new[]{"portrait-BRAX","training","portrait-VEXA","portrait-KROV","mode-survival","mode-adventure"};
+            var art=new[]{"portrait-BRAX","training","portrait-VEXA","portrait-KROV","mode-survival"};
             for(var i=0;i<Modes.Length;i++)
             {
-                var index=i;var card=Click(menuModes.transform,"",new Rect(32+i*162,108,150,314),()=>{modeIndex=index;spectatorRequested=false;ShowMenuPage(menuSetup);});
+                var index=i;var card=Click(menuModes.transform,"",new Rect((1024-Modes.Length*162+12)/2f+i*162,108,150,314),()=>{modeIndex=index;spectatorRequested=false;ShowMenuPage(menuSetup);});
                 MenuArt(card.transform,art[i],new Rect(4,4,142,240));
                 var title=Label(card.transform,"Mode",new Rect(8,258,134,42),19);title.alignment=TextAnchor.MiddleCenter;title.fontStyle=FontStyle.Bold;title.text=ModeNames[i];
             }
@@ -124,8 +124,7 @@ namespace Braxhorn.Arena
         {
             if(mediaCatalog==null)return;
             menuAudio?.Cue();
-            if(Modes[modeIndex]=="adventure")routeIndex=(routeIndex+offset%mediaCatalog.Routes.Count+mediaCatalog.Routes.Count)%mediaCatalog.Routes.Count;
-            else arenaIndex=(arenaIndex+offset%mediaCatalog.Arenas.Length+mediaCatalog.Arenas.Length)%mediaCatalog.Arenas.Length;
+            arenaIndex=(arenaIndex+offset%mediaCatalog.Arenas.Length+mediaCatalog.Arenas.Length)%mediaCatalog.Arenas.Length;
             RefreshSelection();
         }
         void BuildHubMenu()
@@ -228,12 +227,7 @@ namespace Braxhorn.Arena
             difficultyChoice.text="TRUDNOŚĆ: "+new[]{"ŁATWY","ŚREDNI","TRUDNY"}[difficulty];
             spectatorChoice.transform.parent.gameObject.SetActive(Modes[modeIndex]=="fight");spectatorChoice.text=spectatorRequested?"POKAZ: KOMPUTER KONTRA KOMPUTER":"GRACZ KONTRA KOMPUTER";
             if(Modes[modeIndex]=="fight")selectionScope.text=spectatorRequested?"Obaj zawodnicy walczą automatycznie. Pokaz nie zapisuje wyników ani osiągnięć.":"Wybierz arenę, aby rozpocząć rozgrywkę.";
-            if(Modes[modeIndex]=="adventure")
-            {
-                var route=mediaCatalog.Routes[routeIndex];arenaChoice.text=(routeIndex+1)+" / "+mediaCatalog.Routes.Count+" · "+route["title"];
-                arenaPreview.Show((string)route["chapters"][0]["poster"],true);
-            }
-            else {var arena=mediaCatalog.Arenas[arenaIndex];arenaChoice.text=(arenaIndex+1)+" / "+mediaCatalog.Arenas.Length+" · "+arena.name;arenaPreview.Show(arena.poster,true);}
+            {var arena=mediaCatalog.Arenas[arenaIndex];arenaChoice.text=(arenaIndex+1)+" / "+mediaCatalog.Arenas.Length+" · "+arena.name;arenaPreview.Show(arena.poster,true);}
         }
         void OpenChallenges(){RefreshChallenge();challengesPanel.SetActive(true);challengesPanel.transform.SetAsLastSibling();}
         void BuildPauseUi()
@@ -255,7 +249,7 @@ namespace Braxhorn.Arena
         void UpdateMenuInput()
         {
             if(onlineResultStatus&&menuCurrent==menuRecords)onlineResultStatus.text=recordsServiceMessage??rankTracker?.Status??"Wyniki na tym urządzeniu. Zaloguj się, aby zapisywać nowe walki na koncie.";
-            if(resultOnlineStatus&&resultPanel.activeSelf)resultOnlineStatus.text=spectating?"Pokaz — bez zapisu postępu.":adventure==null?rankTracker?.Status??"Wynik zapisany lokalnie.":adventureTracker?.Status??"Przejście lokalne — poza rankingiem.";
+            if(resultOnlineStatus&&resultPanel.activeSelf)resultOnlineStatus.text=spectating?"Pokaz — bez zapisu postępu.":rankTracker?.Status??"Wynik zapisany lokalnie.";
             var inGame=!selection.activeSelf&&!loading&&match!=null;
             if(pauseControl&&pauseControl.activeSelf!=inGame)pauseControl.SetActive(inGame);
             if(soundControl)

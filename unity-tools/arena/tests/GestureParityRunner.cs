@@ -27,7 +27,6 @@ static class GestureParityRunner
         m=Match();m.QueueGesture(m.Player,"AUTO_ANGER");m.Advance(20);Check(m.Player.ActionId=="AUTO_ANGER","first anger variation");m.SetInput(0,new FightInput(1));m.ReleaseInputs();m.QueueGesture(m.Player,"AUTO_ANGER");m.Advance(20);Check(m.Player.ActionId=="AUTO_ANGER_2","second anger variation alternates");
         m=Match();m.QueueGesture(m.Player,"AUTO_JOY");m.SetInput(0,new FightInput(0,block:true));m.Advance(2600);m.ReleaseInputs();m.Advance(100);Check(m.Player.ActionId=="IDLE","expired celebration is discarded");
         m=Match();m.Advance(15100);m.Advance(21000);Check(m.Player.ActionId=="AUTO_TAUNT_2","second scheduled taunt uses alternative");
-        m=Match();m.EnableAdventure();m.QueueGesture(m.Player,"AUTO_JOY");m.Advance(20000);Check(m.Player.ActionId=="IDLE","exploration has no combat gestures");
-        Console.WriteLine("PASS "+count+" gesture checks: authored variants, cooldown, expiry, attack/movement/guard interruption, pause and adventure isolation.");
+        Console.WriteLine("PASS "+count+" gesture checks: authored variants, cooldown, expiry, attack/movement/guard interruption, pause.");
     }
 }

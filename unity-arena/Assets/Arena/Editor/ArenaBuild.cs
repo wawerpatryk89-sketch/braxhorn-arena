@@ -72,11 +72,8 @@ namespace Braxhorn.Arena.Editor
             CreateFighterLighting();
             var player=new GameObject("Native match").AddComponent<NativeMatchPlayer>();player.matchCamera=camera;
             player.arenaMediaShader=AssetDatabase.LoadAssetAtPath<Shader>("Assets/Arena/Shaders/OriginalArenaMedia.shader");
-            player.adventureCorpseShader=AssetDatabase.LoadAssetAtPath<Shader>("Assets/Arena/Shaders/OriginalAdventureCorpse.shader");
-            player.adventureSeamShader=AssetDatabase.LoadAssetAtPath<Shader>("Assets/Arena/Shaders/OriginalAdventureSeam.shader");
-            player.adventureColourShader=AssetDatabase.LoadAssetAtPath<Shader>("Assets/Arena/Shaders/OriginalAdventureColour.shader");
             player.bloodShader=AssetDatabase.LoadAssetAtPath<Shader>("Assets/Arena/Shaders/OriginalBlood.shader");
-            if(!player.arenaMediaShader||!player.adventureCorpseShader||!player.adventureSeamShader||!player.adventureColourShader||!player.bloodShader||!AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/Arena/Resources/ArenaMediaCatalog.json"))throw new BuildFailedException("Native media export or shader is missing.");
+            if(!player.arenaMediaShader||!player.bloodShader||!AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/Arena/Resources/ArenaMediaCatalog.json"))throw new BuildFailedException("Native media export or shader is missing.");
             if(!EditorSceneManager.SaveScene(scene,CombatScene))throw new BuildFailedException("Cannot save native combat scene.");
             EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(CombatScene,true),new EditorBuildSettingsScene(ReviewScene,true)};
             AssetDatabase.SaveAssets();
@@ -84,7 +81,7 @@ namespace Braxhorn.Arena.Editor
 
         static void CreateFighterLighting()
         {
-            // Shared by review, arena and adventure. Video backgrounds are unlit.
+            // Shared by review and arena. Video backgrounds are unlit.
             // These are initial studio values, not a verified Tripo calibration.
             RenderSettings.ambientMode=AmbientMode.Trilight;
             RenderSettings.ambientSkyColor=new Color(.30f,.32f,.36f);

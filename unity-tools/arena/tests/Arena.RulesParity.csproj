@@ -11,7 +11,6 @@
     <Compile Include="CombatParityRunner.cs" />
     <Compile Include="MatchParityRunner.cs" />
     <Compile Include="MediaParityRunner.cs" />
-    <Compile Include="AdventureParityRunner.cs" />
     <Compile Include="GestureParityRunner.cs" />
     <Compile Include="ClinchParityRunner.cs" />
     <Compile Include="ArmContactParityRunner.cs" />
@@ -29,11 +28,9 @@
     <Compile Include="../../../unity-arena/Assets/Arena/Runtime/PendingArenaResults.cs" />
     <Compile Include="RankingProtocolRunner.cs" />
     <Compile Include="CinematicParityRunner.cs" />
-    <Compile Include="AdventureProtocolRunner.cs" />
     <Compile Include="DuelProtocolRunner.cs" />
     <Compile Include="TournamentProtocolRunner.cs" />
     <Compile Include="../../../unity-arena/Assets/Arena/Runtime/ArenaDuelSession.cs" />
-    <Compile Include="../../../unity-arena/Assets/Arena/Runtime/ArenaAdventureTracker.cs" />
     <Compile Include="../../../unity-arena/Assets/Arena/Runtime/ProgressFileStore.cs" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>

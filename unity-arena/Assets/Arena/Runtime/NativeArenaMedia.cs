@@ -28,7 +28,6 @@ namespace Braxhorn.Arena
         Material foregroundMaterial;
         GameObject foreground;
         NativeAudioGain gainFilter;
-        float? adventureVolume;
         VideoPlayer video;
         AudioSource ambient;
         AudioClip ambientClip;
@@ -127,8 +126,6 @@ namespace Braxhorn.Arena
         }
         float voiceGain=1;
         public void Sound(bool mute,bool duck,bool voice=false){muted=mute;ducked=duck;voiceGain=voice?.3f:1;UpdateAudio();}
-        public void SetAdventureSound(float gain,bool audible)
-        {adventureVolume=audible?1:0;if(!gainFilter)gainFilter=gameObject.AddComponent<NativeAudioGain>();gainFilter.Gain=gain;UpdateAudio();}
         public void DoorMask(Rect? mask)
         {
             if(!mask.HasValue){if(foreground)foreground.SetActive(false);return;}
@@ -136,14 +133,14 @@ namespace Braxhorn.Arena
             if(!foreground){foreground=new GameObject("Original doorway foreground",typeof(MeshFilter),typeof(MeshRenderer));foreground.transform.SetParent(view.transform,false);foreground.GetComponent<MeshFilter>().sharedMesh=mesh;foregroundMaterial=new Material(material){renderQueue=3100};foreground.GetComponent<MeshRenderer>().sharedMaterial=foregroundMaterial;}
             foreground.SetActive(true);var m=mask.Value;foregroundMaterial.SetVector("_DoorMask",new Vector4(m.x,m.y,m.width,m.height));
         }
-        void UpdateAudio(){if(ambient){ambient.mute=muted;ambient.volume=(adventureVolume??(Entry!=null&&!string.IsNullOrEmpty(Entry.audio)?(ducked?.045f:.13f):(ducked?.05f:.16f)))*voiceGain;}}
+        void UpdateAudio(){if(ambient){ambient.mute=muted;ambient.volume=((Entry!=null&&!string.IsNullOrEmpty(Entry.audio)?(ducked?.045f:.13f):(ducked?.05f:.16f)))*voiceGain;}}
         public void Clear()
         {
             generation++;try{pendingRequest?.Abort();}catch(ObjectDisposedException){}pendingRequest=null;
             if(capture!=null){StopCoroutine(capture);capture=null;}lastFrame=-1;
             if(video){video.errorReceived-=OnVideoError;video.frameReady-=OnFrame;video.loopPointReached-=OnLoop;video.Stop();Destroy(video);video=null;}
             if(ambient){ambient.Stop();Destroy(ambient);ambient=null;}if(ambientClip)Destroy(ambientClip);ambientClip=null;
-            if(gainFilter)Destroy(gainFilter);gainFilter=null;adventureVolume=null;
+            if(gainFilter)Destroy(gainFilter);gainFilter=null;
             if(foreground)Destroy(foreground);if(foregroundMaterial)Destroy(foregroundMaterial);foreground=null;foregroundMaterial=null;
             if(plane)Destroy(plane);if(mesh)Destroy(mesh);if(material)Destroy(material);if(poster)Destroy(poster);
             if(decoded){decoded.Release();Destroy(decoded);}if(first){first.Release();Destroy(first);}

@@ -172,7 +172,6 @@ namespace Braxhorn.Arena.Domain
         {
             var f = Fighter(side);
             if (Paused || Phase != MatchPhase.Fighting || f.Hp <= 0 || recovery != null) return false;
-            if(Adventure&&!AdventureCombat&&(side!=0||button==FightButton.Combo||f.Input.Grab))return false;
             if(clinch){if(button==FightButton.Grab){ReleaseClinch();return true;}return ClinchInput(f,button);}
             if (pair != null) return (button == FightButton.Evade||button==FightButton.Grab) && BreakPair(f);
             if (f.DownPhase != null || f.StunMs > 0) return false;
@@ -240,7 +239,7 @@ namespace Braxhorn.Arena.Domain
             if (f.Action.Attack) {var name=(string)f.Action.Source["shortRangeOf"]??id;f.RepeatedAttackCount=f.LastAttackName==name?f.RepeatedAttackCount+1:1;f.LastAttackName=name; f.Serial++; f.ProtectionMs = 0; f.CleanComboGroups.Clear(); }
         }
         internal void Idle(MatchFighter f) { f.Locked = false; Start(f, "IDLE", false); }
-        double Tempo(MatchFighter f, int frame) => f.ActionId=="ADVENTURE_WALK"||f.ActionId=="ENTRY_RUN"?1:IsGait(f.ActionId) ? CombatRules.LocomotionTempo(f.Configuration.Character, f.Action)
+        double Tempo(MatchFighter f, int frame) => IsGait(f.ActionId) ? CombatRules.LocomotionTempo(f.Configuration.Character, f.Action)
             : f.ActionId == "IDLE" ? CombatRules.ActionSpeed * (f.Configuration.Character == "NINA" ? .93 : 1)
             : CombatRules.ActionTempo(f.Configuration.Character, f.Action, frame, f.ReactionRate);
         static bool IsGait(string id) => id == "RUN" || id == "WALK_FORWARD" || id == "WALK_BACK" || id == "APPROACH";
@@ -271,9 +270,8 @@ namespace Braxhorn.Arena.Domain
         void Tick(double dt)
         {
             SimulationMs += dt;
-            if(Phase==MatchPhase.Fighting&&(!Adventure||AdventureCombat))ActiveMs+=dt;
+            if(Phase==MatchPhase.Fighting)ActiveMs+=dt;
             if(Phase==MatchPhase.Fighting)foreach(var controller in cpu)controller?.AdvanceTimers(dt);
-            if(Adventure&&!AdventureCombat){AdvanceAdventureExplore(dt);return;}
             if (holdMs > 0) { holdMs = Math.Max(0, holdMs - dt); return; }
             if (Phase == MatchPhase.Countdown)
             {
@@ -287,7 +285,7 @@ namespace Braxhorn.Arena.Domain
             }
             if (Phase == MatchPhase.RoundOver) { AdvanceCelebration(dt); return; }
             if(recovery!=null){AdvanceRecovery(dt);return;}
-            if (!Training&&!Adventure) { RemainingSeconds = Math.Max(0, RemainingSeconds - dt / 1000); if (RemainingSeconds < 1e-8) RemainingSeconds = 0; }
+            if (!Training) { RemainingSeconds = Math.Max(0, RemainingSeconds - dt / 1000); if (RemainingSeconds < 1e-8) RemainingSeconds = 0; }
             if (pair != null) { AdvancePair(dt); return; }
             if(clinch){AdvanceClinch(dt);CheckEnd();return;}
             AdvanceGestures(dt);
@@ -387,7 +385,7 @@ namespace Braxhorn.Arena.Domain
             var stride=f.Motion?.Clock;var queued = f.Buffered; f.Buffered = null; Idle(f);
             if(stride.HasValue&&!f.Input.Block&&f.Input.Direction==f.Face)
             {
-                var gait=f.Input.Sprint&&f.Configuration.Has("RUN")?"RUN":Adventure&&!AdventureCombat&&f.Configuration.Has("ADVENTURE_WALK")?"ADVENTURE_WALK":null;
+                var gait=f.Input.Sprint&&f.Configuration.Has("RUN")?"RUN":null;
                 if(gait!=null){Start(f,gait,false);f.Clock.Seek(stride.Value%f.Action.DurationMs);}
             }
             if (queued != null && f.Configuration.Has(queued) && queued != "COMBO" && queued != "ENERGY_SPECIAL") Start(f, CloseStrike(f, queued), true);
@@ -506,7 +504,6 @@ namespace Braxhorn.Arena.Domain
         }
         void CheckEnd()
         {
-            if(Adventure)return; // Route controller waits for the authored KO to settle.
             if (Training || Phase != MatchPhase.Fighting || Player.Hp > 0 && Opponent.Hp > 0 && RemainingSeconds > 0) return;
             RoundWinner = Player.Hp == Opponent.Hp ? -1 : Player.Hp > Opponent.Hp ? 0 : 1;
             if (RoundWinner == 0) PlayerWins++; if (RoundWinner == 1) OpponentWins++;

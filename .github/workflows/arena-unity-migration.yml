@@ -127,7 +127,7 @@ jobs:
           retention-days: 90
 
   native-media:
-    name: Verify and package 21 original arenas and 30 adventure films
+    name: Verify and package 21 original arenas (adventure removed)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

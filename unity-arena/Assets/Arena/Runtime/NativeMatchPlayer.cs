@@ -15,14 +15,11 @@ namespace Braxhorn.Arena
     {
         public Camera matchCamera;
         public Shader arenaMediaShader;
-        public Shader adventureCorpseShader;
-        public Shader adventureSeamShader;
-        public Shader adventureColourShader;
         public Shader bloodShader;
         static readonly string[] Roster = { "BRAX", "NYXA", "VEXA", "KROV", "NINA", "DANNY", "BEAR", "DEMON" };
         static readonly string[] Variants = { "BRAX", "BRAX_WHITE", "BRAX_STREET", "NYXA", "NYXA_SPORT", "NYXA_PINK", "VEXA", "VEXA_PURPLE", "VEXA_STREET", "KROV", "KROV_TRACKSUIT", "KROV_SUMMER", "NINA", "DANNY", "BEAR", "DEMON" };
-        static readonly string[] Modes = { "fight", "training", "arcade", "tournament", "survival", "adventure" };
-        static readonly string[] ModeNames = { "WALKA", "TRENING", "ARCADE", "TURNIEJ", "SURVIVAL", "PRZYGODA" };
+        static readonly string[] Modes = { "fight", "training", "arcade", "tournament", "survival" };
+        static readonly string[] ModeNames = { "WALKA", "TRENING", "ARCADE", "TURNIEJ", "SURVIVAL" };
         readonly FighterDefinition[] definitions = new FighterDefinition[2];
         readonly FighterPosePlayer[] poses = new FighterPosePlayer[2];
         readonly GameObject[] actors = new GameObject[2];
@@ -118,7 +115,7 @@ namespace Braxhorn.Arena
         {if(duel!=null&&DuelSide==1)
             {if(!DuelConnected(NetworkNow)||duelUserPaused||applicationSuspended)return;var face=duelView?.Latest==null?-1:(int)duelView.Latest["actors"][1]["face"];var retreat=directionTap.Press(direction,NetworkNow,face);duelInput.Press(direction<0?"left":"right",retreat);return;}
             if(match==null||match.Paused||match.Phase!=MatchPhase.Fighting){directionTap.Reset();return;}if(directionTap.Press(direction,Time.realtimeSinceStartupAsDouble*1000,match.Player.Face))match.Press(0,FightButton.Retreat);}
-        void RefreshSelection() {RefreshTrainingLabels();RefreshMenuUi();chosen.text="POSTAĆ: "+Display(Variants[variantIndex])+"\nPRZECIWNIK: "+Display(Roster[opponentIndex])+"\n"+ModeNames[modeIndex]+" · "+new[]{"ŁATWY","ŚREDNI","TRUDNY"}[difficulty]+"\n"+(Modes[modeIndex]=="adventure"?(string)mediaCatalog?.Routes[routeIndex]["title"]:(mediaCatalog?.Arenas[arenaIndex].name??"BRAK KATALOGU AREN"));}
+        void RefreshSelection() {RefreshTrainingLabels();RefreshMenuUi();chosen.text="POSTAĆ: "+Display(Variants[variantIndex])+"\nPRZECIWNIK: "+Display(Roster[opponentIndex])+"\n"+ModeNames[modeIndex]+" · "+new[]{"ŁATWY","ŚREDNI","TRUDNY"}[difficulty]+"\n"+(mediaCatalog?.Arenas[arenaIndex].name??"BRAK KATALOGU AREN");}
         void BeginSession()
         {
             if(loading||mediaCatalog==null)return;
@@ -126,7 +123,6 @@ namespace Braxhorn.Arena
             if(Variants[variantIndex].Contains("_")&&online?.Owns(Variants[variantIndex])!=true)variantIndex=Array.IndexOf(Variants,Base(Variants[variantIndex]));
             BeginProgressSession();
             challengeRun=pendingChallenge==null?null:new ChallengeRun(pendingChallenge,Base(Variants[variantIndex]));pendingChallenge=null;
-            if(Modes[modeIndex]=="adventure"){StartCoroutine(LoadAdventure());return;}
             campaign=null;survival=null;var mode=Modes[modeIndex];var player=Base(Variants[variantIndex]);
             if(mode=="arcade"||mode=="tournament")campaign=new CampaignRun(mode,player,Roster,random.NextDouble);
             if(mode=="survival")survival=new SurvivalRun(player,random.NextDouble,challengeRun?.Definition.Goal??10);
@@ -168,7 +164,7 @@ namespace Braxhorn.Arena
             }
             catch(Exception e){Debug.LogException(e);Fail(e.Message);}
         }
-        void Fail(string message){StopDuel();ResetReplay();CloseMenuOverlays();if(trainingPanel)trainingPanel.SetActive(false);if(trainingOpen)trainingOpen.SetActive(false);generation++;ReleaseControls();ClearAdventure();ClearActors();match=null;controls.SetActive(false);loading=false;error=message;hud.text="Nie udało się wczytać meczu: "+message;selection.SetActive(true);ShowMenuPage(menuRoster);status.text=message;if(arenaMedia)arenaMedia.Clear();if(fightAudio)fightAudio.Stop();}
+        void Fail(string message){StopDuel();ResetReplay();CloseMenuOverlays();if(trainingPanel)trainingPanel.SetActive(false);if(trainingOpen)trainingOpen.SetActive(false);generation++;ReleaseControls();ClearActors();match=null;controls.SetActive(false);loading=false;error=message;hud.text="Nie udało się wczytać meczu: "+message;selection.SetActive(true);ShowMenuPage(menuRoster);status.text=message;if(arenaMedia)arenaMedia.Clear();if(fightAudio)fightAudio.Stop();}
         void Update()
         {
             if(safeRoot){var r=Screen.safeArea;safeRoot.anchorMin=r.min/new Vector2(Screen.width,Screen.height);safeRoot.anchorMax=r.max/new Vector2(Screen.width,Screen.height);if(uiRoot)uiRoot.localScale=Vector3.one*Mathf.Min(safeRoot.rect.width/1024,safeRoot.rect.height/576);}
@@ -180,7 +176,6 @@ namespace Braxhorn.Arena
             if(UpdateDuel())return;
             if(loading||match==null)return;
             if(replay.Active){UpdateReplay();return;}
-            if(adventure!=null){UpdateAdventure();return;}
             if(arenaMedia.Error!=null&&error!=arenaMedia.Error){error=arenaMedia.Error;Pause(true);status.text=error;}
             if(Input.GetKeyDown(KeyCode.Escape))TogglePause();ReadInput();
             var keys=new[]{KeyCode.J,KeyCode.K,KeyCode.U,KeyCode.I,KeyCode.L,KeyCode.Space,KeyCode.O,KeyCode.P};
@@ -210,14 +205,12 @@ namespace Braxhorn.Arena
             if(blood)
             {
                 if(bloodRound!=match.Round){blood.Clear(true);bloodRound=match.Round;}
-                if(adventure!=null){blood.Shift(-(adventure.Camera-bloodCamera)/adventure.Span,match.Width);bloodCamera=adventure.Camera;}
             }
             trainingOpen.SetActive(match.Training);
             RefreshFightControls(match.Fighter(DuelSide).Configuration);
             for(var i=0;i<2;i++)
             {
                 RenderFighter(i,match.Presentation(i));
-                if(adventure!=null)actors[i].SetActive(i==0?adventure.Phase!=AdventurePhase.Entrance||adventure.ElapsedMs>=450:adventure.OpponentVisible);
             }
             for(var i=0;i<2;i++)
             {
@@ -234,13 +227,12 @@ namespace Braxhorn.Arena
             hud.text=Display(definitions[0].id)+"  "+Math.Ceiling(match.Player.Hp)+" HP · "+(int)match.Player.Energy+" EN     "+Math.Ceiling(match.RemainingSeconds)+"     "+Display(definitions[1].id)+"  "+Math.Ceiling(match.Opponent.Hp)+" HP\n"+
                 "RUNDA "+match.Round+" · "+match.PlayerWins+" : "+match.OpponentWins+(match.Paused?" · PAUZA":match.Phase==MatchPhase.Countdown?" · "+match.Countdown:"");
             if(spectating)hud.text+=" · KOMPUTER KONTRA KOMPUTER";
-            if(adventure!=null)hud.text=Display(definitions[0].id)+" · "+Math.Ceiling(match.Player.Hp)+" HP · "+(int)match.Player.Energy+" EN     "+(int)(adventure.ElapsedMs/60000)+":"+((int)(adventure.ElapsedMs/1000)%60).ToString("00")+"\nSZLAK "+adventure.Defeated+"/6 · "+adventure.Score+" PKT · "+(string)adventure.Route["chapters"][adventure.Chapter]["name"];
             pauseLabel.text=match.Paused?"WZNÓW":"PAUZA";
             while(!match.Paused&&match.TryDequeue(out var e))
             {
-                fightAudio?.Consume(e,match,adventure!=null?null:mediaCatalog.Arenas[arenaIndex]);
+                fightAudio?.Consume(e,match,mediaCatalog.Arenas[arenaIndex]);
                 blood?.Hit(e,match);
-                if(adventure==null&&!match.Training&&(e.Kind=="hit"||e.Kind=="slam"||e.Kind=="swing"||e.Kind=="block"||e.Kind=="step"||e.Kind=="land"))replay.Sound(e);
+                if(!match.Training&&(e.Kind=="hit"||e.Kind=="slam"||e.Kind=="swing"||e.Kind=="block"||e.Kind=="step"||e.Kind=="land"))replay.Sound(e);
                 if(e.Kind.StartsWith("objective:",StringComparison.Ordinal))NoteChallenge(e.Kind.Substring(10));
                 if(e.Kind=="hit"||e.Kind=="slam")status.text="TRAFIENIE · "+Display(match.Fighter(e.Actor).Configuration.Character)+" · "+e.Region+" · "+e.Damage;
             }
@@ -277,20 +269,19 @@ namespace Braxhorn.Arena
         void ContinueSession()
         {
             if(loading)return;
-            if(adventure!=null){ShowSelection();return;}
             if(campaign!=null){if(campaign.Finished){ShowSelection();return;}campaignOpponent=campaign.Next();}
             else if(survival!=null){if(!survival.Advance()){ShowSelection();return;}campaignOpponent=survival.Next();}
             else {BeginProgressSession();if(challengeRun!=null)challengeRun=new ChallengeRun(challengeRun.Definition,challengeRun.Fighter);}
             StartCoroutine(LoadMatch(spectating?Base(Variants[variantIndex]):Variants[variantIndex],campaignOpponent??Roster[opponentIndex],survival?.Hp??100,campaign!=null||survival!=null));
         }
-        void TogglePause(){if(duel!=null){Pause(!duelUserPaused);return;}if(replay.Active){Pause(!match.Paused);return;}if(trainingPanel&&trainingPanel.activeSelf){CloseTraining();return;}if(match==null||loading||match.Phase==MatchPhase.Complete||adventure?.Phase==AdventurePhase.Complete||adventure?.Phase==AdventurePhase.Dead)return;Pause(match.Paused?false:true);}
-        void Pause(bool value){if(duel!=null){duelUserPaused=value;duelInput?.Clear();duelHost?.DropPending();match?.SetPaused(true);ReleaseControls();RefreshPauseUi();return;}match?.SetPaused(value);arenaMedia?.SetPaused(value||replay.Active);adventureWorld?.SetPaused(value);fightAudio?.SetPaused(value);ReleaseControls();RefreshPauseUi();}
+        void TogglePause(){if(duel!=null){Pause(!duelUserPaused);return;}if(replay.Active){Pause(!match.Paused);return;}if(trainingPanel&&trainingPanel.activeSelf){CloseTraining();return;}if(match==null||loading||match.Phase==MatchPhase.Complete)return;Pause(match.Paused?false:true);}
+        void Pause(bool value){if(duel!=null){duelUserPaused=value;duelInput?.Clear();duelHost?.DropPending();match?.SetPaused(true);ReleaseControls();RefreshPauseUi();return;}match?.SetPaused(value);arenaMedia?.SetPaused(value||replay.Active);fightAudio?.SetPaused(value);ReleaseControls();RefreshPauseUi();}
         void ReleaseControls(){directionTap.Reset();foreach(var button in buttons)button.Release();match?.ReleaseInputs();}
         void ShowSelection()
-        {StopDuel();ResetReplay();challengeRun=null;pendingChallenge=null;if(challengesPanel)challengesPanel.SetActive(false);if(trainingPanel)trainingPanel.SetActive(false);if(trainingOpen)trainingOpen.SetActive(false);generation++;StopAllCoroutines();CloseMenuOverlays();ClearAdventure();loading=false;match=null;ClearActors();if(arenaMedia)arenaMedia.Clear();if(fightAudio)fightAudio.Stop();ReleaseControls();selection.SetActive(true);controls.SetActive(false);resultPanel.SetActive(false);hud.text="";RefreshSelection();ShowMenuPage(menuRoster);}
+        {StopDuel();ResetReplay();challengeRun=null;pendingChallenge=null;if(challengesPanel)challengesPanel.SetActive(false);if(trainingPanel)trainingPanel.SetActive(false);if(trainingOpen)trainingOpen.SetActive(false);generation++;StopAllCoroutines();CloseMenuOverlays();loading=false;match=null;ClearActors();if(arenaMedia)arenaMedia.Clear();if(fightAudio)fightAudio.Stop();ReleaseControls();selection.SetActive(true);controls.SetActive(false);resultPanel.SetActive(false);hud.text="";RefreshSelection();ShowMenuPage(menuRoster);}
         void ClearActors(){if(blood){blood.Clear();blood.Visible(true);}bloodRound=0;bloodCamera=0;for(var i=0;i<2;i++){if(actors[i])Destroy(actors[i]);actors[i]=null;poses[i]=null;definitions[i]=null;}}
         void OnApplicationPause(bool pause){applicationPaused=pause;RefreshApplicationState();}
         void OnApplicationFocus(bool focus){applicationFocused=focus;RefreshApplicationState();}
-        void OnDestroy(){disposed=true;StopDuel();cinema?.Stop();online?.Dispose();ClearAccountSecrets();generation++;ClearAdventure();ClearActors();if(canvas)Destroy(canvas.gameObject);}
+        void OnDestroy(){disposed=true;StopDuel();cinema?.Stop();online?.Dispose();ClearAccountSecrets();generation++;ClearActors();if(canvas)Destroy(canvas.gameObject);}
     }
 }

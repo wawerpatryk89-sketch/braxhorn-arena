@@ -17,7 +17,6 @@ namespace Braxhorn.Arena
     {
         public readonly ArenaMediaEntry[] Arenas;
         public readonly Dictionary<string,string> Sounds;
-        public readonly JArray Routes;
         public readonly Dictionary<string,string> Interface;
         public readonly Dictionary<string,string> Cinematics;
         public readonly JArray Outfits;
@@ -27,11 +26,10 @@ namespace Braxhorn.Arena
             if((int?)data["schema"]!=1||(int?)data["sourceSiteVersion"]!=271)throw new FormatException("Unsupported Arena media catalog");
             Arenas=data["arenas"].ToObject<ArenaMediaEntry[]>();
             Sounds=data["sounds"].ToDictionary(s=>(string)s["id"],s=>(string)s["file"]);
-            Routes=(JArray)data["routes"];
             Interface=((JObject)data["interface"]).Properties().ToDictionary(p=>p.Name,p=>(string)p.Value);
             Cinematics=((JObject)data["cinematics"]).Properties().ToDictionary(p=>p.Name,p=>(string)p.Value);
             Outfits=(JArray)data["outfits"];
-            if(Arenas.Length!=21||Routes.Count!=5)throw new FormatException("Incomplete original Arena catalog");
+            if(Arenas.Length!=21)throw new FormatException("Incomplete original Arena catalog");
             if(Interface.Count!=30||Outfits.Count!=8||Cinematics.Count!=16)throw new FormatException("Incomplete original Arena interface");
         }
         public static ArenaMediaCatalog Load()

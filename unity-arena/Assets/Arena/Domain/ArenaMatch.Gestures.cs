@@ -13,7 +13,7 @@ namespace Braxhorn.Arena.Domain
         }
         internal void QueueGesture(MatchFighter fighter,string action)
         {
-            if(Adventure&&!AdventureCombat||!fighter.Configuration.Has(action))return;
+            if(!fighter.Configuration.Has(action))return;
             if(action=="AUTO_ANGER"&&++fighter.AngerVariant%2==0&&fighter.Configuration.Has("AUTO_ANGER_2"))action="AUTO_ANGER_2";
             fighter.PendingGesture=action;fighter.GestureExpires=SimulationMs+2500;
         }
@@ -21,7 +21,7 @@ namespace Braxhorn.Arena.Domain
         {fighter.PendingGesture=null;fighter.GestureIdleMs=0;fighter.GestureCooldown=cooldown;}
         void AdvanceGestures(double dt)
         {
-            if(Phase!=MatchPhase.Fighting||pair!=null||recovery!=null||holdMs>0||Adventure&&!AdventureCombat)return;
+            if(Phase!=MatchPhase.Fighting||pair!=null||recovery!=null||holdMs>0)return;
             foreach(var f in fighters)
             {
                 if(f.Hp<=0||Other(f).Hp<=0)continue;

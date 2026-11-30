@@ -1,5 +1,26 @@
 # Braxhorn Arena — Unity project context
 
+## DECYZJA WŁAŚCICIELA 30.11.2026: TRYB PRZYGODOWY USUNIĘTY
+
+Tryb przygodowy (5 tras, 30 rozdziałów, wejścia, eksploracja, ranking tras)
+został całkowicie usunięty z wersji Unity. Właściciel robi go w osobnej grze.
+NIE przywracać go w tym projekcie.
+
+- Usunięte: `AdventureRun`, `AdventureEntrance`, `AdventureProgressEvent`,
+  `AuthoredTravel`, `ArenaMatch.Adventure`, `NativeAdventureWorld(.Seams)`,
+  `NativeMatchPlayer.Adventure` (wspólne ładowanie/rysowanie postaci przeniesione
+  do `NativeMatchPlayer.Fighters.cs`), `ArenaAdventureTracker`,
+  `ArenaOnlineClient.Adventure`, 3 shadery `OriginalAdventure*`, testy
+  `AdventureParityRunner`, `AdventureProtocolRunner`, `entrance-reference.json`.
+- Menu: 5 trybów (walka, trening, arcade, turniej, survival). Ranking bez tras.
+- Media: `export-media.py` pomija 60 plików używanych wyłącznie przez trasy
+  (ok. 171 MB źródeł); katalog w Resources nie ma `routes`.
+- Zostało celowo: animacje `ADVENTURE_WALK`/`ENTRY_RUN` w eksporcie postaci
+  (zmiana zmieniłaby liczby walidacji eksportu) — nieużywane w grze.
+  Obrazek karty `mode-adventure` w katalogu interfejsu (wymagane 30 grafik).
+
+Poniższe sekcje opisują stan sprzed usunięcia; wszystko o przygodzie jest nieaktualne.
+
 ## Scope and authority
 
 The user authorized continuing the entire **Arena** migration to native Unity, preserving the original models, animations and artwork. This is separate from the City/osiedle repository. The user later requested an Android build at the end of the migration. Continue source work without treating Android activation as a blocker. Do not run the local Editor, publish a site/store release, merge main, or present a partial integration scene as the finished game.

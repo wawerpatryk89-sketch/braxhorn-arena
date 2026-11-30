@@ -15,7 +15,6 @@ namespace Braxhorn.Arena.Domain
             Width=Height*aspect;Left=(width-Width)/2;Top=(height-Height)/2;Floor=Top+Height*ground;
         }
         static bool Valid(double x)=>!double.IsNaN(x)&&!double.IsInfinity(x);
-        public static double AdventureSpan(double width,double height)=>width/Math.Max(width,height*898/512)*100;
         public static double LoopBlend(double seconds,double duration,double fade=.45)
         {
             if(duration<=0||seconds<0||fade<=0)return 0;
