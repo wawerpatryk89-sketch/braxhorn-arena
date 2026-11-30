@@ -4,14 +4,21 @@
   "references": [
     "Arena.Runtime",
     "Arena.Editor",
+    "Arena.Domain",
     "Unity.Newtonsoft.Json",
-    "Arena.Domain"
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
   ],
   "includePlatforms": [
     "Editor"
   ],
-  "optionalUnityReferences": [
-    "TestAssemblies"
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll",
+    "Newtonsoft.Json.dll"
   ],
-  "autoReferenced": false
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ]
 }
