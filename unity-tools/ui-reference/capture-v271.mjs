@@ -80,11 +80,15 @@ async function tap(page, sel, wait = 2500) {
 async function enterMenu(page, shots) {
   await page.goto(BASE + '/', {waitUntil: 'load', timeout: 90000});
   await page.waitForTimeout(5000);
+  if (shots) await shot(page, 'tytul');
+  if (await isVisible(page, '#go')) await tap(page, '#go', 3500);
   if (shots) await shot(page, 'start-logowanie');
   if (await isVisible(page, '#accountRegisterTab') && shots) { await tap(page, '#accountRegisterTab', 1500); await shot(page, 'start-zaloz-konto'); await tap(page, '#accountLoginTab', 1000); }
   if (await isVisible(page, '#accountGuest')) await tap(page, '#accountGuest', 5000);
   if (shots) await shot(page, 'film-startowy');
   if (await isVisible(page, '#startFilmSkip')) await tap(page, '#startFilmSkip', 3500);
+  for (let i = 0; i < 30 && !(await isVisible(page, '#modePlay')); i++) await page.waitForTimeout(500);
+  await page.waitForTimeout(1000);
 }
 
 const browser = await chromium.launch({args: ['--autoplay-policy=no-user-gesture-required']});
@@ -115,25 +119,41 @@ for (const id of modes) {
   await ctx.close();
 }
 
-// 3. Pełna ścieżka walki: trudność -> zawodnicy -> arena -> walka -> pauza
+// 3. Pełna ścieżka walki: trudność -> Ty -> rywal -> arena (przytrzymaj WALCZ) -> walka -> pauza
 {
   const {ctx, page} = await newPage(browser);
+  const dump = async name => {
+    const tree = await page.evaluate(() => {
+      const out = [];
+      const walk = (e, d) => {
+        if (d > 6) return; const b = e.getBoundingClientRect(), s = getComputedStyle(e);
+        if (s.display === 'none' || s.visibility === 'hidden' || b.width < 1 || b.height < 1) return;
+        out.push({d, tag: e.tagName.toLowerCase(), id: e.id, cls: typeof e.className === 'string' ? e.className : '', text: e.children.length ? '' : (e.innerText || '').trim().slice(0, 40), rect: [b.left, b.top, b.width, b.height].map(v => Math.round(v * 10) / 10),
+          font: s.fontFamily.split(',')[0] + ' ' + s.fontSize + ' ' + s.fontWeight + (s.fontStyle === 'italic' ? ' italic' : ''), color: s.color, bg: s.backgroundColor, bgi: s.backgroundImage.slice(0, 160), border: s.borderTopWidth + ' ' + s.borderTopColor, radius: s.borderRadius, opacity: s.opacity, transform: s.transform === 'none' ? '' : s.transform, clip: s.clipPath === 'none' ? '' : s.clipPath.slice(0, 120)});
+        for (const c of e.children) walk(c, d + 1);
+      };
+      for (const sel of ['#hud', '#controls', '#pause', '#pausePanel', '#game > canvas', '#fightLoadError', '#victoryCinema']) { const e = document.querySelector(sel); if (e) walk(e, 0); }
+      return out;
+    });
+    fs.writeFileSync(path.join(SHOTS, name + '.tree.json'), JSON.stringify(tree));
+  };
   try {
     await enterMenu(page, false);
-    await jsClick(page, '#fightMode'); await page.waitForTimeout(1500);
-    await tap(page, '#modePlay', 3000); await shot(page, 'walka-trudnosc');
-    await tap(page, '#setupNext', 4000); await shot(page, 'walka-zawodnicy');
-    if (await tap(page, '#rosterNext', 1500)) await shot(page, 'walka-zawodnicy-przewiniete');
-    await tap(page, '#chooseFighter', 4000); await shot(page, 'walka-po-dalej');
-    if (await isVisible(page, '#chooseFighter')) { await tap(page, '#chooseFighter', 4000); await shot(page, 'walka-po-dalej-2'); }
-    if (await isVisible(page, '#arenaSelection')) {
-      await shot(page, 'walka-arena');
-      if (await tap(page, '#arenaNext', 2500)) await shot(page, 'walka-arena-nastepna');
-      await tap(page, '#arenaConfirm', 2000);
-    }
-    for (let i = 0; i < 6; i++) { await page.waitForTimeout(5000); await shot(page, 'walka-' + (i + 1) * 5 + 's'); }
-    if (await tap(page, '#pause', 2000)) { await shot(page, 'walka-pauza'); await tap(page, '#pauseResume', 1500); }
-    await page.waitForTimeout(20000); await shot(page, 'walka-50s');
+    for (let i = 0; i < 30 && !(await isVisible(page, '#modePlay')); i++) await page.waitForTimeout(500);
+    await page.waitForTimeout(1200);
+    await tap(page, '#modePlay', 2500); await shot(page, 'walka-trudnosc');
+    await tap(page, '#setupNext', 4000); await shot(page, 'walka-zawodnicy-ty');
+    await tap(page, '#rosterCarousel .rc-focused', 2500); await shot(page, 'walka-zawodnicy-rywal');
+    await tap(page, '#rosterCarousel .rc-focused', 1500); await shot(page, 'walka-po-wyborze-rywala');
+    for (let i = 0; i < 40 && !(await isVisible(page, '#arenaConfirm')); i++) await page.waitForTimeout(500);
+    await page.waitForTimeout(2500); await shot(page, 'walka-arena');
+    const box = await page.evaluate(() => { const r = document.querySelector('#arenaConfirm').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    await page.mouse.move(box[0], box[1]); await page.mouse.down(); await page.waitForTimeout(350); await shot(page, 'walka-arena-przytrzymanie'); await page.waitForTimeout(600); await page.mouse.up();
+    log.push('walcz przytrzymane');
+    for (let i = 0; i < 16; i++) { await page.waitForTimeout(2500); await shot(page, 'walka-t' + String((i + 1) * 2.5).padStart(4, '0')); if (i % 3 === 0) await dump('walka-t' + String((i + 1) * 2.5).padStart(4, '0')); }
+    await dump('walka-koniec');
+    if (await tap(page, '#pause', 2000)) { await shot(page, 'walka-pauza'); await dump('walka-pauza'); await tap(page, '#pauseResume', 1500); }
+    await page.waitForTimeout(3000); await shot(page, 'walka-po-pauzie');
   } catch (e) { log.push('walka: ' + e.message); }
   await ctx.close();
 }
