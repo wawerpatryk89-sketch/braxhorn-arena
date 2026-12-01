@@ -113,6 +113,7 @@ namespace Braxhorn.Arena
             root.anchorMin=root.anchorMax=root.pivot=new Vector2(.5f,.5f);root.anchoredPosition=Vector2.zero;
             poster=NewRaw("Poster",viewport);Stretch(poster.rectTransform);poster.enabled=false;
             video=NewRaw("Film",viewport);Stretch(video.rectTransform);video.enabled=false;if(videoMaterial)video.material=videoMaterial;
+            poster.transform.SetSiblingIndex(0);video.transform.SetSiblingIndex(1); // pod stroną: plakat, wideo, dopiero potem elementy oryginału
             picture=NewRaw("Screen",root);Stretch(picture.rectTransform);
             incoming=NewRaw("Next screen state",root);Stretch(incoming.rectTransform);incoming.enabled=false;
             patch=NewRaw("State patch",root);patch.enabled=false;
