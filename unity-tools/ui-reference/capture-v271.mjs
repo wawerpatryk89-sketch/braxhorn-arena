@@ -91,10 +91,12 @@ async function enterMenu(page, shots) {
   await page.waitForTimeout(1000);
 }
 
-const browser = await chromium.launch({args: ['--autoplay-policy=no-user-gesture-required']});
+// Walka potrzebuje filmów H.264 i WebGL: Google Chrome z runnera (Chromium z Playwright nie ma kodeka).
+const ARGS = ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+const browser = await chromium.launch({channel: 'chrome', args: ARGS}).catch(e => { console.log('brak Chrome, Chromium:', e.message.split('\n')[0]); return chromium.launch({args: ARGS}); });
 
 // 1. Start, logowanie, film, wybór trybu - każdy tryb na środku karuzeli
-{
+if (!process.env.FIGHT_ONLY) {
   const {ctx, page} = await newPage(browser);
   await enterMenu(page, true);
   await shot(page, 'wybor-trybu');
@@ -108,7 +110,7 @@ const browser = await chromium.launch({args: ['--autoplay-policy=no-user-gesture
 }
 
 // 2. Każdy tryb: co się otwiera po GRAJ
-const modes = JSON.parse(fs.readFileSync(path.join(OUT, 'modes.json'), 'utf8'));
+const modes = process.env.FIGHT_ONLY ? [] : JSON.parse(fs.readFileSync(path.join(OUT, 'modes.json'), 'utf8'));
 for (const id of modes) {
   const {ctx, page} = await newPage(browser);
   try {
