@@ -61,6 +61,25 @@ namespace Braxhorn.Arena
             ArenaFilter("nature");yield return PreviewWait(1.5f);yield return PreviewShot("17-arena-natura");
             ArenaFilter("all");ArenaSelect("winter-station",true);yield return PreviewWait(1.5f);
             skin.Patch("hold",skin.Page("arena")?["hold"]?[6]);yield return PreviewWait(.5f);yield return PreviewShot("18-arena-koniec-listy-przytrzymanie");
+            // Ekran walki bez prawdziwego meczu: układ HUD, przycisków i pauzy z przykładowymi wartościami.
+            if(FightSkin)
+            {
+                hudPreview=true;OriginalHud();yield return PreviewWait(2f);
+                HudSet(hudPlayerName,"BRAX · TY");HudSet(hudOpponentName,"NYXA · CPU");HudSet(hudClock,"54");HudSet(hudRound,"RUNDA 1/3");HudSet(hudScore,"0 : 0");HudSet(hudCombo,"COMBO 33% · 0/2");HudComboPlate();
+                hudPlayerHp?.Set(.67f);hudOpponentHp?.Set(1f);hudEnergy?.Set(.33f);
+                if(hudSpecial&&hudSpecial.Idle)hudSpecial.Idle.gameObject.SetActive(false);
+                yield return PreviewWait(.5f);yield return PreviewShot("20-walka-hud");
+                HudSet(hudClock,"07");HudSet(hudRound,"RUNDA 3/3");HudSet(hudScore,"1 : 1");HudSet(hudCombo,"COMBO GOTOWE · 1/2");HudComboPlate();hudPlayerHp?.Set(.2f);hudOpponentHp?.Set(.45f);hudEnergy?.Set(1f);
+                if(hudSpecial&&hudSpecial.Idle){hudSpecial.Idle.gameObject.SetActive(true);if(hudSpecialCharging)hudSpecialCharging.gameObject.SetActive(false);}
+                if(hudButtons.Count>5)hudButtons[5].GetComponent<OriginalPress>().Forced=true;
+                yield return PreviewWait(.5f);yield return PreviewShot("21-walka-hud-combo-gotowe");
+                HudPause(true);yield return PreviewWait(1f);yield return PreviewShot("22-walka-pauza");HudPause(false);
+                hudPreview=false;skin.Hide();HudRelease();yield return PreviewWait(.3f);
+                OriginalGuide(()=>{});yield return PreviewWait(1.5f);yield return PreviewShot("23-sterowanie-dotyk");
+                var guidePage=FightPlayerPage()?["guide"] as Newtonsoft.Json.Linq.JObject;
+                if(guidePage!=null){GuideTab(guidePage,"moves");yield return PreviewWait(.8f);yield return PreviewShot("24-sterowanie-ciosy");GuideTab(guidePage,"keyboard");yield return PreviewWait(.8f);yield return PreviewShot("25-sterowanie-klawiatura");}
+                ShowMenuPage(menuArena);yield return PreviewWait(1.5f);
+            }
             ArenaBack();yield return PreviewWait(1.5f);
             BackFromRoster();yield return PreviewWait(1.2f);yield return PreviewShot("19-powrot-do-ustawien");
             Debug.Log("ARENA_UI_PREVIEW_DONE");

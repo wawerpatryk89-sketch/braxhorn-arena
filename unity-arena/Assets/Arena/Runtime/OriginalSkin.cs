@@ -23,7 +23,8 @@ namespace Braxhorn.Arena
         public string Current { get; private set; }
         public JObject Manifest { get; private set; }
         public Vector2 Size { get; private set; }
-        public float Units => root ? root.localScale.x : 1;
+        public float Units => scaler ? scaler.scaleFactor : 1;
+        public bool OverScene { get; private set; }
         public event Action Tick;
 
         readonly Dictionary<string,Texture2D> textures=new Dictionary<string,Texture2D>();
@@ -34,7 +35,9 @@ namespace Braxhorn.Arena
         Camera eye;
         RenderTexture target;
         RawImage output;
-        Material videoMaterial,listMaterial;
+        Material videoMaterial,listMaterial,compositeMaterial,overlayMaterial;
+        CanvasScaler scaler;
+        readonly Dictionary<string,Font> fonts=new Dictionary<string,Font>();
         float listFade=22;
         bool gamma;
         const int UiLayer=5;
@@ -58,6 +61,9 @@ namespace Braxhorn.Arena
         public void Initialize(Font fallback,Action<bool> done)
         {
             font=Resources.Load<Font>("UiSkinFonts/ui-0");if(!font)font=fallback;
+            // Czcionki oryginału: Inter 400/500/600/700 (ui-0..3), Teko 500/600/700 (ui-4..6).
+            foreach(var entry in new[]{("Inter",400,0),("Inter",500,1),("Inter",600,2),("Inter",700,3),("Teko",500,4),("Teko",600,5),("Teko",700,6)})
+            {var loaded=Resources.Load<Font>("UiSkinFonts/ui-"+entry.Item3);if(loaded)fonts[entry.Item1+entry.Item2]=loaded;}
             BuildCanvas();
             StartCoroutine(LoadManifest(done));
         }
@@ -104,11 +110,12 @@ namespace Braxhorn.Arena
                 eye.allowHDR=false;eye.allowMSAA=false;eye.useOcclusionCulling=false;eye.transform.position=new Vector3(0,-500,-10);
                 canvas.renderMode=RenderMode.ScreenSpaceCamera;canvas.worldCamera=eye;canvas.planeDistance=1;
                 screenCanvas=new GameObject("Original interface on screen",typeof(Canvas)).GetComponent<Canvas>();screenCanvas.renderMode=RenderMode.ScreenSpaceOverlay;screenCanvas.sortingOrder=40;
-                output=NewRaw("Gamma composite",screenCanvas.transform);Stretch(output.rectTransform);output.material=new Material(composite);
+                compositeMaterial=new Material(composite);var over=Resources.Load<Shader>("OriginalInterface/OriginalInterfaceOverlay");if(over&&over.isSupported)overlayMaterial=new Material(over);
+                output=NewRaw("Gamma composite",screenCanvas.transform);Stretch(output.rectTransform);output.material=compositeMaterial;
                 videoMaterial=new Material(film);EnsureTarget();
             }
             else {canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=40;}
-            var scaler=canvas.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ConstantPixelSize;scaler.scaleFactor=1;
+            scaler=canvas.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ConstantPixelSize;scaler.scaleFactor=1;
             backdrop=NewImage("Backdrop",canvas.transform,Color.black);Stretch(backdrop.rectTransform);
             viewport=new GameObject("Original viewport (safe area)",typeof(RectTransform),typeof(RectMask2D)).GetComponent<RectTransform>();viewport.SetParent(canvas.transform,false);
             root=new GameObject("Original page",typeof(RectTransform)).GetComponent<RectTransform>();root.SetParent(viewport,false);
@@ -157,8 +164,9 @@ namespace Braxhorn.Arena
             if(!force&&safe==lastSafe&&screen==lastScreen)return;lastSafe=safe;lastScreen=screen;
             viewport.anchorMin=new Vector2(safe.xMin/screen.x,safe.yMin/screen.y);viewport.anchorMax=new Vector2(safe.xMax/screen.x,safe.yMax/screen.y);viewport.offsetMin=viewport.offsetMax=Vector2.zero;
             // Jak w przeglądarce: strona wypełnia cały widok (object-fit: cover dla obrazu ekranu).
-            var scale=Mathf.Max(safe.width/Size.x,safe.height/Size.y);root.localScale=new Vector3(scale,scale,1);
-            if(listMaterial)listMaterial.SetFloat("_Fade",listFade*scale);
+            // Skala na płótnie (nie na obiekcie), żeby tekst rysowany przez Unity był ostry w pełnej rozdzielczości.
+            var scale=Mathf.Max(safe.width/Size.x,safe.height/Size.y);scaler.scaleFactor=scale;root.localScale=Vector3.one;
+            if(listMaterial)listMaterial.SetFloat("_Fade",Mathf.Max(.001f,listFade));
             if(video.enabled&&video.texture)CoverVideo();
             if(poster.enabled&&poster.texture)Cover(poster);
         }
@@ -203,7 +211,7 @@ namespace Braxhorn.Arena
             if(file!=null){yield return Fetch(file,t=>texture=t);if(token!=generation)yield break;}
             var animate=transition&&Current!=screen&&Current!=null;
             if(animate){yield return Fade(1,.24f,token);if(token!=generation)yield break;}
-            Current=screen;ClearHits();ClearPatches();patch.enabled=false;incoming.enabled=false;video.enabled=false;ClearPoster();
+            Current=screen;ClearHits();ClearPatches();patch.enabled=false;incoming.enabled=false;video.enabled=false;ClearPoster();SetOverlay(false);
             picture.texture=texture;picture.enabled=texture;picture.color=Color.white;shownFile=file;backdrop.enabled=true;
             built?.Invoke();
             if(animate){yield return null;yield return null;yield return Fade(0,.24f,token);}else SetFade(0);
@@ -263,12 +271,27 @@ namespace Braxhorn.Arena
             Destroy(over.gameObject);if(!Stale())image.texture=texture;
         }
         void ClearPatches(){foreach(var p in named.Values)if(p)Destroy(p.gameObject);named.Clear();namedVersion.Clear();}
-        public void Hide(){generation++;Current=null;ClearHits();ClearPatches();ClearPoster();SetVisible(false);video.enabled=false;SetFade(0);}
+        public void Hide(){generation++;Current=null;ClearHits();ClearPatches();ClearPoster();SetVisible(false);video.enabled=false;SetFade(0);SetOverlay(false);}
+        // Nakładka na scenę gry (HUD walki): tło przezroczyste, pod spodem obraz z kamery meczu.
+        void SetOverlay(bool value)
+        {
+            OverScene=value;backdrop.enabled=!value;
+            if(eye)eye.backgroundColor=value?new Color(0,0,0,0):Color.black;
+            if(output)output.material=value&&overlayMaterial?overlayMaterial:compositeMaterial;
+        }
+        public void ShowOverlay(string screen,Action built)
+        {
+            if(!Ready)return;generation++;SetVisible(true);Current=screen;ClearHits();ClearPatches();ClearPoster();SetFade(0);SetOverlay(true);
+            picture.enabled=false;incoming.enabled=false;patch.enabled=false;video.enabled=false;
+            built?.Invoke();
+        }
+        // Zdejmuje obszary dotyku bieżącego ekranu (np. po zatwierdzeniu areny, gdy trwa wczytywanie walki).
+        public void Freeze(){foreach(var h in hits)if(h){var hit=h.GetComponent<OriginalHit>();if(hit)hit.enabled=false;var g=h.GetComponent<Graphic>();if(g&&hit)g.raycastTarget=false;}}
 
         // Film na całym ekranie (object-fit: cover), nad nim tylko przyciski oryginału.
         public void ShowFilm(string screen,Action built)
         {
-            if(!Ready)return;generation++;SetVisible(true);Current=screen;ClearHits();ClearPatches();SetFade(0);
+            if(!Ready)return;generation++;SetVisible(true);Current=screen;ClearHits();ClearPatches();SetFade(0);SetOverlay(false);
             picture.enabled=false;incoming.enabled=false;patch.enabled=false;backdrop.enabled=true;video.enabled=false;ClearPoster();
             built?.Invoke();
         }
@@ -313,7 +336,7 @@ namespace Braxhorn.Arena
         // fadeCss: zanikanie przy dolnej krawędzi listy w pikselach CSS (mask-image oryginału).
         public RectTransform Scroll(string name,JToken rect,float contentHeight,float fadeCss=0)
         {
-            listFade=fadeCss;if(listMaterial)listMaterial.SetFloat("_Fade",Mathf.Max(.001f,listFade*Units));
+            listFade=fadeCss;if(listMaterial)listMaterial.SetFloat("_Fade",Mathf.Max(.001f,listFade));
             var view=new GameObject("Scroll: "+name,typeof(RectTransform),typeof(Image),typeof(RectMask2D),typeof(ScrollRect));view.layer=UiLayer;
             Place((RectTransform)view.transform,rect);hits.Add(view);view.GetComponent<Image>().color=new Color(1,1,1,0);
             var content=new GameObject("Content",typeof(RectTransform)).GetComponent<RectTransform>();content.gameObject.layer=UiLayer;content.SetParent(view.transform,false);
@@ -362,9 +385,60 @@ namespace Braxhorn.Arena
         public Text Label(string name,JToken rect,JToken style,TextAnchor anchor)
         {
             var obj=new GameObject(name,typeof(RectTransform),typeof(Text));obj.layer=UiLayer;var text=obj.GetComponent<Text>();Place(text.rectTransform,rect);hits.Add(obj);
-            text.font=font;text.raycastTarget=false;text.alignment=anchor;text.supportRichText=false;text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Overflow;
-            text.fontSize=Mathf.RoundToInt(style?["size"]!=null?(float)style["size"]:14);text.color=TextColor(CssColor((string)style?["color"],Color.white));
+            var family=((string)style?["font"]??"Inter").Split(',')[0].Trim(' ','"','\'');var weight=style?["weight"]!=null?(int)style["weight"]:400;
+            text.font=FontFor(family,weight);text.raycastTarget=false;text.alignment=anchor;text.supportRichText=false;text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Overflow;
+            var size=style?["size"]!=null?(float)style["size"]:14;text.fontSize=Mathf.Max(1,Mathf.RoundToInt(size));text.color=TextColor(CssColor((string)style?["color"],Color.white));
+            // Rozmiar CSS bywa ułamkowy (np. 39,345 px): całkowity rozmiar czcionki + skala obiektu.
+            if(Mathf.Abs(size-text.fontSize)>.01f){var k=size/text.fontSize;text.rectTransform.localScale=new Vector3(k,k,1);text.rectTransform.sizeDelta/=k;}
+            var spacing=style?["letterSpacing"]!=null&&style["letterSpacing"].Type!=JTokenType.String?(float)style["letterSpacing"]:0;
+            if(Mathf.Abs(spacing)>.001f)obj.AddComponent<OriginalLetterSpacing>().Spacing=spacing*text.fontSize/size;
+            var shadow=(string)style?["shadow"];
+            if(!string.IsNullOrEmpty(shadow)&&shadow!="none")
+            {
+                // "rgb(0, 0, 0) 0px 1px 2px": kolor i przesunięcie (rozmycia Unity nie robi)
+                var close=shadow.IndexOf(')');var parts=close>0?shadow.Substring(close+1).Trim().Split(' '):new string[0];
+                if(parts.Length>=2&&float.TryParse(parts[0].Replace("px",""),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var sx)&&float.TryParse(parts[1].Replace("px",""),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var sy))
+                {var effect=obj.AddComponent<Shadow>();effect.effectColor=TextColor(CssColor(shadow.Substring(0,close+1),Color.black));effect.effectDistance=new Vector2(sx,-sy);effect.useGraphicAlpha=true;}
+            }
             return text;
+        }
+        Font FontFor(string family,int weight)
+        {
+            Font best=null;var distance=int.MaxValue;
+            foreach(var entry in fonts)
+            {
+                if(!entry.Key.StartsWith(family,StringComparison.OrdinalIgnoreCase))continue;
+                var w=int.Parse(entry.Key.Substring(family.Length));var d=Mathf.Abs(w-Mathf.Min(weight,700));
+                if(d<distance){distance=d;best=entry.Value;}
+            }
+            return best?best:font;
+        }
+        // Element z oryginału wycięty z przezroczystym tłem, w dowolnym rodzicu (np. przyciski walki).
+        public RawImage Sprite(string name,JToken item)
+        {
+            var raw=NewRaw(name,layer);Place(raw.rectTransform,item["rect"]);hits.Add(raw.gameObject);raw.enabled=false;Fill(raw,(string)item["file"]);return raw;
+        }
+        // Pasek (życie, energia): wycinek pełnego paska z oryginału przycinany do ułamka; fromRight = ubywa od lewej.
+        public OriginalBar Bar(string name,JToken item,bool fromRight)
+        {
+            var mask=new GameObject("Bar: "+name,typeof(RectTransform),typeof(RectMask2D)).GetComponent<RectTransform>();mask.gameObject.layer=UiLayer;
+            Place(mask,item["rect"]);hits.Add(mask.gameObject);
+            var raw=NewRaw("Fill",mask);raw.enabled=false;Fill(raw,(string)item["file"]);
+            var bar=mask.gameObject.AddComponent<OriginalBar>();bar.Setup(mask,raw.rectTransform,item,fromRight);return bar;
+        }
+        // Jednolite tło pod tekstem (np. plakietka COMBO), kolor z CSS.
+        public Image Plate(string name,JToken rect,Color css)
+        {
+            var image=NewImage(name,layer,TextColor(css));Place(image.rectTransform,rect);image.raycastTarget=false;hits.Add(image.gameObject);return image;
+        }
+        public TouchFightButton FightButton(string name,JToken item,JToken active)
+        {
+            var box=item["box"];
+            var obj=new GameObject("Fight: "+name,typeof(RectTransform),typeof(Image),typeof(TouchFightButton));obj.layer=UiLayer;obj.GetComponent<Image>().color=new Color(1,1,1,0);
+            Place((RectTransform)obj.transform,box);hits.Add(obj);
+            var idle=Sprite(name+" idle",item);var pressed=active!=null?Sprite(name+" active",active):null;
+            var button=obj.GetComponent<TouchFightButton>();var look=obj.AddComponent<OriginalPress>();look.Setup(button,idle,pressed);
+            obj.transform.SetAsLastSibling();return button;
         }
         public InputField Field(string name,JObject spec)
         {
@@ -418,6 +492,7 @@ namespace Braxhorn.Arena
             foreach(var t in textures.Values)if(t)Destroy(t);textures.Clear();
             if(canvas)Destroy(canvas.gameObject);if(screenCanvas)Destroy(screenCanvas.gameObject);if(eye)Destroy(eye.gameObject);
             if(target){target.Release();Destroy(target);}if(videoMaterial)Destroy(videoMaterial);if(listMaterial)Destroy(listMaterial);
+            if(compositeMaterial)Destroy(compositeMaterial);if(overlayMaterial)Destroy(overlayMaterial);
         }
     }
 
@@ -457,5 +532,65 @@ namespace Braxhorn.Arena
         }
         void PassDrag<T>(PointerEventData e,ExecuteEvents.EventFunction<T> f) where T:IEventSystemHandler
         {var parent=transform.parent;if(parent)ExecuteEvents.ExecuteHierarchy(parent.gameObject,e,f);}
+    }
+
+    // Odstęp między literami jak letter-spacing w CSS (uGUI Text go nie ma).
+    public sealed class OriginalLetterSpacing : BaseMeshEffect
+    {
+        public float Spacing;
+        public override void ModifyMesh(VertexHelper helper)
+        {
+            if(!IsActive()||Mathf.Abs(Spacing)<.0001f)return;
+            var text=GetComponent<Text>();if(!text)return;
+            var count=helper.currentVertCount/4;if(count<2)return;
+            var total=Spacing*count;
+            float shift=text.alignment==TextAnchor.MiddleRight||text.alignment==TextAnchor.UpperRight||text.alignment==TextAnchor.LowerRight?-total:
+                text.alignment==TextAnchor.MiddleCenter||text.alignment==TextAnchor.UpperCenter||text.alignment==TextAnchor.LowerCenter?-total/2:0;
+            var vertex=new UIVertex();
+            for(var i=0;i<helper.currentVertCount;i++)
+            {
+                helper.PopulateUIVertex(ref vertex,i);vertex.position+=new Vector3(shift+Spacing*(i/4),0,0);helper.SetUIVertex(vertex,i);
+            }
+        }
+    }
+
+    public sealed class OriginalBar : MonoBehaviour
+    {
+        RectTransform mask,fill;
+        Vector4 full,box;
+        bool right;
+        float shown=-1;
+        public void Setup(RectTransform maskRect,RectTransform fillRect,JToken item,bool fromRight)
+        {
+            mask=maskRect;fill=fillRect;right=fromRight;var r=item["rect"];var b=item["box"]??r;
+            full=new Vector4((float)r[0],(float)r[1],(float)r[2],(float)r[3]);box=new Vector4((float)b[0],(float)b[1],(float)b[2],(float)b[3]);
+            fill.anchorMin=fill.anchorMax=fill.pivot=new Vector2(0,1);fill.sizeDelta=new Vector2(full.z,full.w);Set(1);
+        }
+        public void Set(float fraction)
+        {
+            fraction=Mathf.Clamp01(fraction);if(Mathf.Abs(fraction-shown)<.0005f)return;shown=fraction;
+            // widoczny fragment: od lewej krawędzi obrazu do końca wypełnienia (albo lustrzanie od prawej)
+            var left=right?(fraction>=1?full.x:box.x+box.z*(1-fraction)):full.x;
+            var end=right?full.x+full.z:(fraction>=1?full.x+full.z:box.x+box.z*fraction);
+            if(fraction<=0){left=full.x;end=full.x;}
+            mask.anchoredPosition=new Vector2(left,-full.y);mask.sizeDelta=new Vector2(Mathf.Max(0,end-left),full.w);
+            fill.anchoredPosition=new Vector2(full.x-left,0);
+        }
+    }
+
+    // Wygląd przycisku walki: obraz zwykły / wciśnięty z oryginału (klasa .active w CSS).
+    public sealed class OriginalPress : MonoBehaviour
+    {
+        TouchFightButton button;
+        RawImage idle,pressed;
+        public RawImage Idle=>idle;
+        public bool Forced;
+        public void Setup(TouchFightButton source,RawImage normal,RawImage active){button=source;idle=normal;pressed=active;if(pressed)pressed.color=new Color(1,1,1,0);}
+        void LateUpdate()
+        {
+            if(!pressed||!pressed.texture)return;
+            var down=button&&(button.Held||Forced);pressed.color=new Color(1,1,1,down?1:0);if(idle)idle.color=new Color(1,1,1,down?0:1);
+        }
+        public void Show(bool value){if(idle)idle.gameObject.SetActive(value);if(pressed)pressed.gameObject.SetActive(value);gameObject.SetActive(value);}
     }
 }

@@ -14,8 +14,19 @@ fs.mkdirSync(outDir, {recursive: true});
 const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.webmanifest': 'application/manifest+json', '.gz': 'application/gzip'};
 const GUEST = {player: {id: 'guest-local', name: 'GRACZ', avatar: '/assets/avatar-male.jpg', language: 'pl', authenticated: false, isOwner: false, hasPassword: false}, authenticated: false};
 const missing = new Set();
+// Typy i kodowanie odpowiedzi takie jak na stronie właściciela (mirror-index.json z capture-v271.mjs).
+const meta = {};
+if (fs.existsSync(path.join(refDir, 'mirror-index.json'))) for (const [u, m] of Object.entries(JSON.parse(fs.readFileSync(path.join(refDir, 'mirror-index.json'), 'utf8')))) { const url = new URL(u); meta[decodeURIComponent(url.pathname) + url.search] = m; meta[decodeURIComponent(url.pathname)] = meta[decodeURIComponent(url.pathname)] || m; }
+const answer = (route, p, search, file, fallbackType) => {
+  const m = meta[p + search] || meta[p] || {}; let body = fs.readFileSync(file);
+  if (file.endsWith('index.html') && process.env.NO_ADVENTURE !== '0') body = Buffer.from(body.toString('utf8').replace(/<button id="adventureMode"[\s\S]*?<\/button>/, ''));
+  const headers = {}; if (m.encoding === 'gzip' && body[0] === 0x1f && body[1] === 0x8b) headers['content-encoding'] = 'gzip';
+  return route.fulfill({status: 200, contentType: m.ct || fallbackType || 'application/octet-stream', headers, body});
+};
 
-const browser = await chromium.launch({args: ['--autoplay-policy=no-user-gesture-required']});
+// CHROME=1: Google Chrome (H.264 + WebGL) - potrzebny do prawdziwej walki oryginału.
+const ARGS = ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+const browser = await chromium.launch(process.env.CHROME ? {channel: 'chrome', args: ARGS} : {args: ['--autoplay-policy=no-user-gesture-required']});
 const ctx = await browser.newContext({viewport: {width: 915, height: 412}, deviceScaleFactor: +(process.env.DSF || 1), isMobile: true, hasTouch: true, locale: 'pl-PL'});
 await ctx.route('**/*', async route => {
   const url = new URL(route.request().url());
@@ -25,17 +36,12 @@ await ctx.route('**/*', async route => {
   if (p.startsWith('/api/')) {
     if (p === '/api/account') return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(GUEST)});
     const f = path.join(MIRROR, '_api', p + (url.search ? '__' + url.search.slice(1).replace(/[^a-zA-Z0-9=&._-]/g, '_') : '') + '.json');
-    if (fs.existsSync(f)) return route.fulfill({status: 200, contentType: TYPES[path.extname(p)] || 'application/json', body: fs.readFileSync(f)});
+    if (fs.existsSync(f)) return answer(route, p, url.search, f, TYPES[path.extname(p)] || 'application/json');
     missing.add(p);
     return route.fulfill({status: 200, contentType: 'application/json', body: '{}'});
   }
   let f = path.join(MIRROR, (p.endsWith('/') ? p + 'index.html' : p).replace(/[:"<>|*?\r\n]/g, '_'));
-  if (fs.existsSync(f) && fs.statSync(f).isFile()) {
-    let body = fs.readFileSync(f);
-    // Decyzja właściciela 30.11: bez trybu przygodowego (karta usunięta, reszta bez zmian).
-    if (f.endsWith('index.html') && process.env.NO_ADVENTURE !== '0') body = body.toString('utf8').replace(/<button id="adventureMode"[\s\S]*?<\/button>/, '');
-    return route.fulfill({status: 200, contentType: TYPES[path.extname(f)] || 'application/octet-stream', body});
-  }
+  if (fs.existsSync(f) && fs.statSync(f).isFile()) return answer(route, p, url.search, f, TYPES[path.extname(f)]);
   missing.add(p);
   return route.fulfill({status: 404, body: ''});
 });
@@ -49,6 +55,7 @@ for (const [op, a, b, c, d] of JSON.parse(stepsJson)) {
     if (op === 'tap') await page.click(a, {timeout: 4000}).catch(() => page.evaluate(s => document.querySelector(s)?.click(), a));
     else if (op === 'js') console.log('JS', JSON.stringify(await page.evaluate(a)));
     else if (op === 'wait') await page.waitForTimeout(a);
+    else if (op === 'hold') { const r = await page.evaluate(sel => { const b = document.querySelector(sel).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }, a); await page.mouse.move(r[0], r[1]); await page.mouse.down(); await page.waitForTimeout(b || 800); await page.mouse.up(); }
     else if (op === 'swipe') { await page.mouse.move(a, b); await page.mouse.down(); await page.mouse.move(c, d, {steps: 12}); await page.mouse.up(); }
     else if (op === 'shot') {
       await page.screenshot({path: path.join(outDir, a + '.png')});

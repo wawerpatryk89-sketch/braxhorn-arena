@@ -214,8 +214,11 @@ namespace Braxhorn.Arena
         }
         void OriginalBack()
         {
+            if(loading)return;
             switch(skin.Current)
             {
+                case "fightFilm":cinema.Skip();break;
+                case "hud":TogglePause();break;
                 case "login":OriginalTitle();break;
                 case "modes":OriginalTitle();break;
                 case "film":cinema.Skip();break;
@@ -397,19 +400,25 @@ namespace Braxhorn.Arena
         void ArenaBack(){StopArenaLoop();ShowMenuPage(Modes[modeIndex]=="survival"?menuSetup:menuRoster);}
         void ArenaFight()
         {
-            if(loading)return;menuAudio?.Cue(true);StopArenaLoop();skin.Hide();
+            if(loading)return;menuAudio?.Cue(true);
             foreach(var p in menuPages)p.SetActive(false);
+            // Z ekranem walki oryginału arena zostaje na ekranie do końca wczytywania (potem film zawodnika).
+            if(FightSkin)skin.Freeze();else{StopArenaLoop();skin.Hide();}
             BeginSession();
+            if(!loading&&match==null&&skin.Current=="arena")OriginalArena();
         }
 
         void OriginalTick()
         {
             if(skin==null)return;
+            OriginalFightTick();
+            if(hudButtons.Count>0&&skin.Current!="hud")HudRelease();
             if(arenaLoop&&!skin.Visible)StopArenaLoop();
             // Gdy widać ekran oryginału, menu integracyjne pod spodem nie może przejmować dotyku.
-            if(canvas){var ray=canvas.GetComponent<GraphicRaycaster>();if(ray&&ray.enabled==skin.Visible)ray.enabled=!skin.Visible;}
+            // Wyjątek: HUD walki jest nakładką, a panele wyniku/treningu pod nim muszą działać.
+            if(canvas){var cover=skin.Visible&&!skin.OverScene;var ray=canvas.GetComponent<GraphicRaycaster>();if(ray&&ray.enabled==cover)ray.enabled=!cover;}
             if(!skin.Visible)return;
-            if(skin.Current=="film")skin.SetVideo(cinema&&cinema.Active&&cinemaFrame&&cinemaFrame.enabled?cinemaFrame.texture:null);
+            if(skin.Current=="film"||skin.Current=="fightFilm")skin.SetVideo(cinema&&cinema.Active&&cinemaFrame&&cinemaFrame.enabled?cinemaFrame.texture:null);
             if(skin.Current=="arena")skin.SetVideo(arenaLoop&&arenaLoop.isPlaying&&arenaLoop.frame>0&&arenaLoop.texture?arenaLoop.texture:null);
             else if(arenaLoop&&skin.Current!=null)StopArenaLoop();
             if(skin.Current=="login"&&originalMessage)

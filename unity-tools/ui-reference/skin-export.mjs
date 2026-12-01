@@ -27,6 +27,14 @@ const GUEST = {player: {id: 'guest-skin', name: 'GRACZ', avatar: '/assets/avatar
 async function routeLocal(ctx) {
   const mirror = path.join(LOCAL, 'mirror');
   const mediaMap = fs.existsSync(path.join(LOCAL, 'media-map.json')) ? JSON.parse(fs.readFileSync(path.join(LOCAL, 'media-map.json'), 'utf8')) : {};
+  const meta = {};
+  if (fs.existsSync(path.join(LOCAL, 'mirror-index.json'))) for (const [u, m] of Object.entries(JSON.parse(fs.readFileSync(path.join(LOCAL, 'mirror-index.json'), 'utf8')))) { const url = new URL(u); meta[decodeURIComponent(url.pathname)] = m; }
+  const answer = (route, p, file, fallbackType) => {
+    const m = meta[p] || {}; let body = fs.readFileSync(file);
+    if (file.endsWith('index.html')) body = Buffer.from(STRIP(body.toString('utf8')));
+    const headers = {}; if (m.encoding === 'gzip' && body[0] === 0x1f && body[1] === 0x8b) headers['content-encoding'] = 'gzip';
+    return route.fulfill({status: 200, contentType: m.ct || fallbackType || 'application/octet-stream', headers, body});
+  };
   await ctx.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== BASE) return route.abort();
@@ -35,14 +43,12 @@ async function routeLocal(ctx) {
     if (p.startsWith('/api/')) {
       if (p === '/api/account') return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(GUEST)});
       const f = path.join(mirror, '_api', p + (url.search ? '__' + url.search.slice(1).replace(/[^a-zA-Z0-9=&._-]/g, '_') : '') + '.json');
-      if (fs.existsSync(f)) return route.fulfill({status: 200, contentType: TYPES[path.extname(p)] || 'application/json', body: fs.readFileSync(f)});
+      if (fs.existsSync(f)) return answer(route, p, f, TYPES[path.extname(p)] || 'application/json');
       return route.fulfill({status: 200, contentType: 'application/json', body: '{}'});
     }
     const f = path.join(mirror, (p.endsWith('/') ? p + 'index.html' : p).replace(/[:"<>|*?\r\n]/g, '_'));
     if (!fs.existsSync(f) || !fs.statSync(f).isFile()) return route.fulfill({status: 404, body: ''});
-    let body = fs.readFileSync(f);
-    if (f.endsWith('index.html')) body = STRIP(body.toString('utf8'));
-    return route.fulfill({status: 200, contentType: TYPES[path.extname(f)] || 'application/octet-stream', body});
+    return answer(route, p, f, TYPES[path.extname(f)]);
   });
 }
 
@@ -54,7 +60,13 @@ async function routeLive(ctx) {
   });
 }
 
-const browser = await chromium.launch({args: ['--autoplay-policy=no-user-gesture-required']});
+// Walka oryginału potrzebuje filmów H.264 i WebGL: Google Chrome (Chromium z Playwright nie ma kodeka).
+// Bez Chrome skórka powstaje bez ekranu walki, a Unity zostaje wtedy przy starym HUD.
+const ARGS = ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+let chrome = true;
+const browser = await chromium.launch({channel: 'chrome', args: ARGS}).catch(e => { chrome = false; console.log('brak Chrome:', e.message.split('\n')[0]); return chromium.launch({args: ARGS}); });
+const FIGHTERS = ['BRAX', 'NYXA', 'VEXA', 'KROV', 'NINA', 'DANNY', 'BEAR', 'DEMON'];
+const FIGHT_PLAYERS = (process.env.SKIN_FIGHTERS || (LOCAL ? '0' : '0,1,2,3,4,5,6,7')).split(',').map(Number);
 const index = {source: BASE, version: 271, viewports: []};
 
 for (const [W, H] of VIEWPORTS) {
@@ -322,6 +334,130 @@ for (const [W, H] of VIEWPORTS) {
     A.reference = await full('arena-reference.jpg');
     manifest.screens.arena = A; save();
   } catch (e) { errors.push('arena: ' + e.message); }
+
+  // 9. WALKA: film zawodnika, ekran sterowania, HUD, przyciski dotykowe, pauza.
+  // Prawdziwa walka w oryginale (dla każdego zawodnika gracza, bo sterowanie i poradnik się różnią).
+  const isoCss = (sel, hide = []) => QUIET + `html,body{background:transparent!important;background-image:none!important}body *{visibility:hidden!important}${sel},${sel} *{visibility:visible!important}` + hide.map(h => `${h},${h} *{visibility:hidden!important}`).join('');
+  async function cut(sel, file, {pad = 0, hide = [], extra = ''} = {}) {
+    await settle();
+    const r = await rect(sel); if (!r) throw new Error('brak ' + sel);
+    const id = await css(isoCss(sel, hide) + extra); await wait(100);
+    const x = Math.max(0, r[0] - pad), y = Math.max(0, r[1] - pad);
+    const clip = {x, y, width: Math.min(W, r[0] + r[2] + pad) - x, height: Math.min(H, r[1] + r[3] + pad) - y};
+    await page.screenshot({path: path.join(dir, file), omitBackground: true, clip});
+    await uncss(id);
+    return {file, rect: round([clip.x, clip.y, clip.width, clip.height]), box: r};
+  }
+  const textStyle = sel => page.evaluate(s => {
+    const e = document.querySelector(s); if (!e) return null; const c = getComputedStyle(e), r = e.getBoundingClientRect();
+    return {rect: [r.left, r.top, r.width, r.height].map(v => Math.round(v * 100) / 100), font: c.fontFamily.split(',')[0].replace(/["']/g, ''), size: parseFloat(c.fontSize), weight: +c.fontWeight || 400, italic: c.fontStyle === 'italic', color: c.color, letterSpacing: parseFloat(c.letterSpacing) || 0, shadow: c.textShadow, upper: c.textTransform === 'uppercase', lineHeight: parseFloat(c.lineHeight) || 0,
+      background: c.backgroundColor, paddingLeft: parseFloat(c.paddingLeft) || 0, paddingRight: parseFloat(c.paddingRight) || 0, radius: parseFloat(c.borderRadius) || 0};
+  }, sel);
+  async function toFight(player) {
+    await page.goto(BASE + '/', {waitUntil: 'load', timeout: 90000}); await wait(4500);
+    await tap('#go', 3000); await tap('#accountGuest', 1800);
+    if (await vis('#startFilmSkip')) await tap('#startFilmSkip', 1500);
+    for (let i = 0; i < 40 && !(await vis('#modePlay')); i++) await wait(500);
+    await wait(1000);
+    for (let i = 0; i < 20 && (await focused()) !== 'fightMode'; i++) await tap('#modeFollowing', 450);
+    await tap('#modePlay', 2200); await tap('#setupNext', 3500);
+    await page.evaluate(i => { const r = window.BRAX_ROSTER; r.setRole('player'); r.choose(i); r.setRole('opponent'); r.choose(i === 1 ? 0 : 1); r.setRole('player'); }, player);
+    await wait(600);
+    await page.click('#rosterCarousel .rc-focused'); await wait(2200);
+    await page.click('#rosterCarousel .rc-focused');
+    for (let i = 0; i < 60 && !(await vis('#arenaConfirm')); i++) await wait(500);
+    await wait(2200); await settle();
+    const c = await rect('#arenaConfirm');
+    await page.mouse.move(c[0] + c[2] / 2, c[1] + c[3] / 2); await page.mouse.down(); await wait(900); await page.mouse.up();
+  }
+  if (chrome) {
+    const F = {players: {}, opponent: {}};
+    for (const player of FIGHT_PLAYERS) {
+      const name = FIGHTERS[player];
+      try {
+        await toFight(player);
+        for (let i = 0; i < 90 && !(await vis('#filmSkip')) && !(await vis('#helpContinue')) && !(await vis('#fightLoadError')); i++) await wait(500);
+        if (await vis('#fightLoadError')) throw new Error('oryginał nie wczytał walki');
+        const P = {guide: {}};
+        if (await vis('#filmSkip')) {
+          await wait(600);
+          if (!F.film) F.film = {exit: await cut('#filmExit', 'fight-film-exit.png', {pad: 10}), skip: await cut('#filmSkip', 'fight-film-skip.png', {pad: 12})};
+          await tap('#filmSkip', 1200);
+        }
+        for (let i = 0; i < 60 && !(await vis('#helpContinue')); i++) await wait(500);
+        await wait(900);
+        // ekran sterowania: trzy zakładki jako pełne obrazy
+        for (const [tab, key] of [['#helpTouchTab', 'touch'], ['#helpMovesTab', 'moves'], ['#helpKeyboardTab', 'keyboard']]) {
+          if (!(await vis(tab))) continue;
+          await page.$eval(tab, e => e.click()); await wait(700);
+          P.guide[key] = await full(`guide-${name}-${key}.jpg`);
+        }
+        P.guideHits = await buttons('#fighterHelp');
+        await page.$eval('#helpTouchTab', e => e.click()).catch(() => {}); await wait(400);
+        await tap('#helpContinue', 4200);
+        // przyciski dotykowe tego zawodnika: zwykły, wciśnięty, COMBO (ładuje się / gotowe)
+        P.controls = [];
+        const list = await page.evaluate(() => [...document.querySelectorAll('#controls button')].map((b, i) => { const r = b.getBoundingClientRect(), s = getComputedStyle(b); b.dataset.skin = 'b' + i; return {i, key: b.dataset.tap || b.dataset.hold || '', hold: !!b.dataset.hold, label: (b.innerText || b.getAttribute('aria-label') || '').trim(), shown: r.width > 3 && s.display !== 'none' && s.visibility !== 'hidden'}; }));
+        for (const b of list.filter(b => b.shown)) {
+          const sel = `#controls button[data-skin="b${b.i}"]`, base = `fight-${name}-${b.key || 'b' + b.i}`;
+          const item = {key: b.key, hold: b.hold, label: b.label};
+          if (b.key === 'special') {
+            await page.$eval(sel, e => { e.disabled = true; e.classList.add('charging'); e.classList.remove('ready', 'active'); }); await wait(120);
+            item.charging = await cut(sel, base + '-charging.png', {pad: 16});
+            await page.$eval(sel, e => { e.disabled = false; e.classList.remove('charging'); e.classList.add('ready'); }); await wait(120);
+            item.idle = await cut(sel, base + '-ready.png', {pad: 16});
+            await page.$eval(sel, e => e.classList.add('active')); await wait(120);
+            item.active = await cut(sel, base + '-active.png', {pad: 16});
+            await page.$eval(sel, e => { e.classList.remove('active', 'ready'); e.classList.add('charging'); e.disabled = true; });
+          } else {
+            await page.$eval(sel, e => e.classList.remove('active')); await wait(100);
+            item.idle = await cut(sel, base + '.png', {pad: 16});
+            await page.$eval(sel, e => e.classList.add('active')); await wait(120);
+            item.active = await cut(sel, base + '-active.png', {pad: 16});
+            await page.$eval(sel, e => e.classList.remove('active'));
+          }
+          P.controls.push(item);
+        }
+        F.players[name] = P;
+        if (!F.hud) {
+          // HUD: stałe elementy jako warstwa, wartości na żywo rysuje Unity (teksty czcionką oryginału, paski z wycinków)
+          const dynamic = ['#playerName', '#opponentName', '#playerPortrait img', '#opponentPortrait img', '#pHp', '#opponentHp', '#energy', '#clock', '#round', '#combo', '#comboCharge', '#state'];
+          const hud = {};
+          await page.evaluate(() => { for (const id of ['pHp', 'opponentHp', 'energy']) { const e = document.getElementById(id); e.style.transition = 'none'; e.style.width = '100%'; } });
+          await wait(150);
+          hud.chrome = await cut('#hud', 'fight-hud.png', {pad: 14, hide: dynamic});
+          hud.playerHp = await cut('#pHp', 'fight-hp-player.png', {pad: 16});
+          hud.opponentHp = await cut('#opponentHp', 'fight-hp-opponent.png', {pad: 16});
+          hud.energy = await cut('#energy', 'fight-energy.png', {pad: 10});
+          hud.text = {};
+          for (const [key, sel] of [['playerName', '#playerName'], ['opponentName', '#opponentName'], ['round', '#round'], ['clock', '#clock'], ['score', '#combo'], ['combo', '#comboCharge']]) hud.text[key] = await textStyle(sel);
+          hud.labels = {player: await rect('#hud .side:not(.right) .labels'), opponent: await rect('#hud .side.right .labels')};
+          hud.mid = await rect('#hud .mid');
+          hud.portraitBox = {player: await rect('#playerPortrait'), opponent: await rect('#opponentPortrait')};
+          hud.portraits = {};
+          for (const id of ['brax', 'nyxa', 'vexa', 'krov', 'nina', 'danny', 'bear', 'demon', 'boss', 'zombie']) {
+            const ok = await page.evaluate(src => new Promise(done => { const img = document.querySelector('#playerPortrait img'); img.onload = () => done(true); img.onerror = () => done(false); img.src = src; setTimeout(() => done(img.complete && img.naturalWidth > 0), 4000); }), `/assets/portraits/${id}.webp`);
+            if (ok) { await wait(80); hud.portraits[id.toUpperCase()] = await cut('#playerPortrait', `fight-portrait-${id}.png`, {pad: 2}); }
+          }
+          hud.menu = await cut('#fightMenu', 'fight-menu.png', {pad: 8});
+          F.hud = hud;
+          // pauza: karta na przyciemnionym tle + oba napisy przycisku dźwięku
+          await page.$eval('#pause', e => e.click()); await wait(900);
+          if (await vis('#pauseResume')) {
+            const pause = {layer: await cut('#pausePanel', 'fight-pause.png'), hits: await buttons('#pausePanel')};
+            pause.audioOn = await cut('#pauseAudio', 'fight-pause-audio-on.png', {pad: 2});
+            await page.$eval('#pauseAudio', e => e.click()); await wait(350);
+            pause.audioOff = await cut('#pauseAudio', 'fight-pause-audio-off.png', {pad: 2});
+            await page.$eval('#pauseAudio', e => e.click()); await wait(250);
+            F.pause = pause;
+            await page.$eval('#pauseResume', e => e.click()); await wait(500);
+          }
+          F.controlsBox = await rect('#controls');
+        }
+        manifest.screens.fight = F; save();
+      } catch (e) { errors.push(`walka ${name}: ` + e.message.split('\n')[0]); }
+    }
+  } else errors.push('walka: brak Google Chrome, ekran walki pominięty');
 
   manifest.errors = errors.slice(0, 20);
   save();

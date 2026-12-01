@@ -54,6 +54,7 @@ namespace Braxhorn.Arena
                 if(duel!=null){DuelLoaded();return;}
                 BeginServerMatch();loading=false;controls.SetActive(!spectating);Pause(applicationSuspended);Present();
             }
+            if(FightSkin&&duel==null){OriginalFightStart(intro,Ready);return;}
             if(!intro){Ready();return;}
             match.SetPaused(true);arenaMedia.SetPaused(true);fightAudio.SetPaused(true);Present();
             var boss=campaignOpponent=="BOSS"&&(survival!=null||campaign?.Mode=="tournament");
