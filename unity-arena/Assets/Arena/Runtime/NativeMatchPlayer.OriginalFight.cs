@@ -26,6 +26,12 @@ namespace Braxhorn.Arena
         readonly List<GameObject> hudPauseObjects=new List<GameObject>();
         bool hudStockHidden,hudPaused,hudPreview;
         string guideTab="touch";
+        RawImage hudCall;
+        float hudCallAt;
+        MatchPhase hudPhase;
+        int hudCount=-1;
+        bool hudPhaseKnown,hudWasPaused;
+        int hudResult; // 0 = brak, 1 = ekran wyniku oryginału zlecony, 2 = brak grafiki (zostaje poprzedni panel)
         static readonly Dictionary<string,FightButton> OriginalTaps=new Dictionary<string,FightButton>
         {{"evade",FightButton.Evade},{"punch",FightButton.Punch},{"heavy",FightButton.Heavy},{"kick",FightButton.Kick},{"kick2",FightButton.HeavyKick},{"special",FightButton.Combo},{"jump",FightButton.Jump},{"energy",FightButton.Energy}};
 
@@ -155,6 +161,7 @@ namespace Braxhorn.Arena
             foreach(var b in hudButtons)buttons.Remove(b);hudButtons.Clear();
             if(stockLeft!=null){left=stockLeft;right=stockRight;block=stockBlock;grab=stockGrab;}
             hudPlayerHp=hudOpponentHp=hudEnergy=null;hudSpecial=null;hudSpecialCharging=null;hudPauseObjects.Clear();hudPaused=false;
+            hudCall=null;hudPhaseKnown=false;hudCount=-1;hudWasPaused=false;
         }
         void HudStock(bool hide)
         {
@@ -215,18 +222,102 @@ namespace Braxhorn.Arena
             Add(skin.Hit("Wyjdź do menu",hits["pauseExit"]?["rect"],ShowSelection));
         }
 
+        // Komunikat na środku ekranu („3”, „2”, „1”, „FIGHT”, zwycięzca rundy) - obraz z oryginału, animacja jak @keyframes call.
+        void HudCall(string key)
+        {
+            var fight=skin.Page("fight");var item=fight?["callouts"]?[key];if(item==null||skin.Current!="hud")return;
+            if(hudCall)Destroy(hudCall.gameObject);
+            hudCall=skin.Sprite("Komunikat "+key,item);hudCallAt=Time.unscaledTime;hudCall.color=new Color(1,1,1,0);
+            // skalowanie wokół środka #callout (środek ekranu), nie wokół rogu wycinka
+            var r=hudCall.rectTransform;var rect=item["rect"];var box=fight["calloutBox"];
+            var cx=box!=null?(float)box[0]+(float)box[2]/2:skin.Size.x/2;var cy=box!=null?(float)box[1]+(float)box[3]/2:skin.Size.y/2;
+            r.pivot=new Vector2((cx-(float)rect[0])/(float)rect[2],1-(cy-(float)rect[1])/(float)rect[3]);r.anchoredPosition=new Vector2(cx,-cy);
+            HudCallPaint();
+        }
+        void HudCallPaint()
+        {
+            if(!hudCall)return;var t=Time.unscaledTime-hudCallAt;
+            if(t>=1){Destroy(hudCall.gameObject);hudCall=null;return;}
+            float alpha,scale;
+            if(t<.18f){var k=CallEase(t/.18f);alpha=k;scale=Mathf.Lerp(.35f,1.07f,k);}
+            else if(t<.6f){var k=CallEase((t-.18f)/.42f);alpha=1;scale=Mathf.Lerp(1.07f,1,k);}
+            else{var k=CallEase((t-.6f)/.4f);alpha=1-k;scale=Mathf.Lerp(1,1.22f,k);}
+            hudCall.color=new Color(1,1,1,alpha);hudCall.rectTransform.localScale=new Vector3(scale,scale,1);
+        }
+        // cubic-bezier(.2,.8,.2,1) z oryginału
+        static float CallEase(float x)
+        {
+            x=Mathf.Clamp01(x);float lo=0,hi=1,u=x;
+            for(var i=0;i<18;i++){u=(lo+hi)/2;var bx=3*(1-u)*(1-u)*u*.2f+3*(1-u)*u*u*.2f+u*u*u;if(bx<x)lo=u;else hi=u;}
+            return 3*(1-u)*(1-u)*u*.8f+3*(1-u)*u*u+u*u*u;
+        }
+        void HudCallouts()
+        {
+            if(match==null)return;
+            var phase=match.Phase;var count=phase==MatchPhase.Countdown?match.Countdown:0;
+            if(match.Paused){hudWasPaused=hudPhaseKnown;return;}
+            if(!hudPhaseKnown){hudPhaseKnown=true;hudPhase=phase;hudCount=-1;hudWasPaused=false;}
+            if(phase==MatchPhase.Countdown){if(count!=hudCount)HudCall(count.ToString());}
+            else if(phase!=hudPhase)
+            {
+                if(phase==MatchPhase.Fighting)HudCall("FIGHT");
+                else if(hudPhase==MatchPhase.Fighting||hudPhase==MatchPhase.Countdown)HudCall(match.RoundWinner<0||definitions[match.RoundWinner]==null?"REMIS":Base(definitions[match.RoundWinner].id));
+            }
+            else if(hudWasPaused&&phase==MatchPhase.Fighting)HudCall("FIGHT");
+            hudPhase=phase;hudCount=count;hudWasPaused=false;
+        }
+
+        // Ekran wyniku walki z oryginału (#matchEnd): portret zwycięzcy, plakietka, wynik, REWANŻ / WYBÓR ZAWODNIKA.
+        bool OriginalResult()
+        {
+            var page=skin.Page("fight")?["result"];if(page==null||match==null||definitions[0]==null||definitions[1]==null)return false;
+            var playerId=Base(definitions[0].id);var opponentId=Base(definitions[1].id);
+            var draw=match.Winner<0;var champion=match.Winner==0?playerId:opponentId;
+            var kicker=draw?"WYRÓWNANA WALKA":match.Winner==0?"WYGRYWASZ":"WYGRYWA PRZECIWNIK";
+            if(campaign!=null&&campaign.Finished&&campaign.Champion==campaign.Player)kicker=campaign.Mode=="arcade"?"ARCADE UKOŃCZONE":"MISTRZ TURNIEJU";
+            var next=campaign!=null?(campaign.Mode=="tournament"?"bracket":campaign.Finished?"summary":"next"):survival!=null?(survival.Finished?"survivalResult":"survivalNext"):null;
+            return OriginalResultShow(draw?null:champion,kicker,match.PlayerWins+" : "+match.OpponentWins,(Display(playerId)+" — "+Display(opponentId)).ToUpperInvariant(),next);
+        }
+        bool OriginalResultShow(string champion,string kicker,string score,string names,string next)
+        {
+            var page=skin.Page("fight")?["result"];if(page==null)return false;
+            var file=champion==null?(string)page["draw"]:(string)page["champions"]?[champion];if(file==null)return false;
+            skin.Show("result",file,()=>
+            {
+                if(page["kickers"]?[kicker]!=null)skin.Sprite("Plakietka",page["kickers"][kicker]);
+                if(page["scores"]?[score]!=null)skin.Sprite("Wynik",page["scores"][score]);
+                var style=page["names"];
+                if(style!=null){var text=skin.Label("Zawodnicy",style["rect"],style,TextAnchor.MiddleLeft);text.horizontalOverflow=HorizontalWrapMode.Overflow;text.text=names;}
+                if(next!=null&&page["rematch"]?[next]!=null)skin.Sprite("Dalej",page["rematch"][next]);
+                var hits=page["hits"];
+                skin.Hit("Rewanż",hits?["rematch"]?["rect"],()=>{if(loading)return;menuAudio?.Cue(true);skin.Freeze();ContinueSession();});
+                skin.Hit("Wybór zawodnika",hits?["returnSelection"]?["rect"],()=>{if(loading)return;menuAudio?.Cue();ShowSelection();ShowMenuPage(menuRoster);});
+            },false);
+            return true;
+        }
+
         // Co klatkę: kiedy pokazać/schować HUD oryginału i odświeżyć wartości.
         void OriginalFightTick()
         {
             if(!FightSkin)return;
             var inFight=duel==null&&match!=null&&!loading&&selection&&!selection.activeSelf&&cinema?.Active!=true;
             if(hudPreview)inFight=true;
+            // po walce: ekran wyniku oryginału zamiast HUD
+            if(!resultApplied&&!loading)hudResult=0;
+            if(inFight&&!hudPreview&&resultApplied&&!replay.Active&&hudResult!=2&&skin.Page("fight")?["result"]!=null)
+            {
+                if(hudResult==0){hudResult=OriginalResult()?1:2;if(hudResult==1)HudRelease();}
+                if(hudResult==1){HudStock(true);return;}
+            }
+            if(skin.Current=="result"){if(loading)return;if(!inFight){skin.Hide();HudStock(false);return;}}
             if(inFight&&!skin.Visible)OriginalHud();
             else if(!inFight&&skin.Current=="hud"){skin.Hide();HudRelease();}
             var shown=skin.Current=="hud";
             HudStock(shown);
             if(!shown)return;
             HudPaint();
+            if(!hudPreview)HudCallouts();
+            HudCallPaint();
             if(match!=null)HudPause(match.Paused&&!resultApplied&&!applicationSuspended&&match.Phase!=MatchPhase.Complete&&!(trainingPanel&&trainingPanel.activeSelf)&&!replay.Active);
         }
     }

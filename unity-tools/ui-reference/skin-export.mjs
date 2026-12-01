@@ -450,6 +450,64 @@ for (const [W, H] of VIEWPORTS) {
             pause.audioOff = await cut('#pauseAudio', 'fight-pause-audio-off.png', {pad: 2});
             await page.$eval('#pauseAudio', e => e.click()); await wait(250);
             F.pause = pause;
+            // Walka stoi na pauzie - bezpieczny moment na komunikaty i ekran wyniku (nic się pod spodem nie zmienia).
+            const slug = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
+            try {
+              // pomiar i zrzut w stanie spoczynku animacji (skala 1, pełna widoczność); Unity odtwarza samą animację
+              const still = await css('#callout{animation:none!important;opacity:1!important;transform:translate(-50%,-50%) scale(1)!important}');
+              const calls = {};
+              for (const t of ['3', '2', '1', 'FIGHT', 'PAUZA', 'REMIS', ...FIGHTERS, 'BOSS', 'ZOMBIE']) {
+                await page.evaluate(t => { document.querySelector('#callout').firstElementChild.textContent = window.BRAX_FIGHTER_NAME?.(t) ?? t; }, t);
+                await wait(60);
+                calls[t] = await cut('#callout span', `fight-call-${slug(t)}.png`, {pad: 44});
+              }
+              F.callouts = calls;
+              F.calloutBox = await rect('#callout');
+              await uncss(still);
+              await page.evaluate(() => { document.querySelector('#callout').classList.remove('show'); });
+            } catch (e) { errors.push('komunikaty: ' + e.message.split('\n')[0]); }
+            try {
+              const R = {champions: {}, kickers: {}, scores: {}, rematch: {}};
+              const setResult = (champion, outcome) => page.evaluate(([c, o]) => {
+                const key = c.toLowerCase(), m = document.querySelector('#matchEnd'), art = document.querySelector('#resultArt');
+                m.setAttribute('data-fighter', o === 'draw' ? '' : c); m.setAttribute('data-outcome', o);
+                document.querySelector('#resultText').textContent = o === 'draw' ? 'REMIS' : (window.BRAX_FIGHTER_NAME?.(c) ?? c);
+                art.classList.toggle('off', o === 'draw');
+                if (o === 'draw') return true;
+                const src = ['boss', 'zombie'].includes(key) ? `/assets/portraits/${key}.webp` : ['bear', 'demon'].includes(key) ? `/assets/${key}-card-pro.webp` : `/assets/result-portraits/${key}.webp`;
+                art.style.visibility = 'visible';
+                return new Promise(done => { art.onload = () => done(true); art.onerror = () => done(false); art.src = src; setTimeout(() => done(false), 8000); });
+              }, [champion, outcome]);
+              const before = await page.evaluate(() => { const m = document.querySelector('#matchEnd'), g = document.querySelector('#game'); const b = {off: m.classList.contains('off'), over: g.classList.contains('match-over'), rematch: document.querySelector('#rematch').innerHTML}; g.classList.add('match-over'); m.classList.remove('off'); document.querySelector('#resultKicker').textContent = 'WYGRYWASZ'; document.querySelector('#resultScore').textContent = '2 : 0'; document.querySelector('#resultNames').textContent = 'BRAX — NYXA'; return b; });
+              const quiet = await css('#pausePanel,#callout,#resultArt{animation:none!important}#pausePanel,#callout{display:none!important}');
+              const live = ['#resultKicker', '#resultScore', '#resultNames'];
+              for (const c of [...FIGHTERS, 'BOSS', 'ZOMBIE']) {
+                if (!(await setResult(c, 'win'))) { errors.push('wynik: brak portretu ' + c); continue; }
+                await wait(250);
+                R.champions[c] = await full(`result-${slug(c)}.jpg`, live);
+              }
+              await setResult('', 'draw'); await wait(200);
+              R.draw = await full('result-remis.jpg', live);
+              await setResult('BRAX', 'win'); await wait(200);
+              for (const t of ['WYGRYWASZ', 'WYGRYWA PRZECIWNIK', 'WYRÓWNANA WALKA', 'ARCADE UKOŃCZONE', 'MISTRZ TURNIEJU']) {
+                await page.evaluate(t => { document.querySelector('#resultKicker').textContent = t; }, t);
+                R.kickers[t] = await cut('#resultKicker', `result-kicker-${slug(t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))}.png`, {pad: 4});
+              }
+              for (const t of ['0 : 0', '1 : 0', '0 : 1', '1 : 1', '2 : 0', '0 : 2', '2 : 1', '1 : 2']) {
+                await page.evaluate(t => { document.querySelector('#resultScore').textContent = t; }, t);
+                R.scores[t] = await cut('#resultScore', `result-score-${t.replace(/[^0-9]+/g, '-')}.png`, {pad: 6});
+              }
+              R.names = await textStyle('#resultNames');
+              for (const [key, t] of [['next', 'DALEJ →'], ['bracket', 'DRABINKA →'], ['summary', 'PODSUMOWANIE →'], ['survivalNext', 'NASTĘPNY RYWAL →'], ['survivalResult', 'WYNIK SURVIVAL →']]) {
+                await page.evaluate(t => { document.querySelector('#rematch').textContent = t; }, t);
+                R.rematch[key] = await cut('#rematch', `result-rematch-${key.toLowerCase()}.png`);
+              }
+              await page.evaluate(h => { document.querySelector('#rematch').innerHTML = h; }, before.rematch);
+              R.hits = await buttons('#matchEnd');
+              await uncss(quiet);
+              await page.evaluate(b => { document.querySelector('#matchEnd').classList.toggle('off', b.off); document.querySelector('#game').classList.toggle('match-over', b.over); }, before);
+              F.result = R;
+            } catch (e) { errors.push('wynik: ' + e.message.split('\n')[0]); }
             await page.$eval('#pauseResume', e => e.click()); await wait(500);
           }
           F.controlsBox = await rect('#controls');

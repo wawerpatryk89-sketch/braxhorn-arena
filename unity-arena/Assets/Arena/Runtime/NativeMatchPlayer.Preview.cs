@@ -74,10 +74,16 @@ namespace Braxhorn.Arena
                 if(hudButtons.Count>5)hudButtons[5].GetComponent<OriginalPress>().Forced=true;
                 yield return PreviewWait(.5f);yield return PreviewShot("21-walka-hud-combo-gotowe");
                 HudPause(true);yield return PreviewWait(1f);yield return PreviewShot("22-walka-pauza");HudPause(false);
+                HudCall("FIGHT");yield return PreviewWait(.3f);yield return PreviewShot("22a-walka-komunikat-fight");
+                HudCall("BRAX");yield return PreviewWait(.3f);yield return PreviewShot("22b-walka-komunikat-zwyciezca");
                 hudPreview=false;skin.Hide();HudRelease();yield return PreviewWait(.3f);
                 OriginalGuide(()=>{});yield return PreviewWait(1.5f);yield return PreviewShot("23-sterowanie-dotyk");
                 var guidePage=FightPlayerPage()?["guide"] as Newtonsoft.Json.Linq.JObject;
                 if(guidePage!=null){GuideTab(guidePage,"moves");yield return PreviewWait(.8f);yield return PreviewShot("24-sterowanie-ciosy");GuideTab(guidePage,"keyboard");yield return PreviewWait(.8f);yield return PreviewShot("25-sterowanie-klawiatura");}
+                if(OriginalResultShow("BRAX","WYGRYWASZ","2 : 1","BRAX — NYXA",null)){yield return PreviewWait(1.5f);yield return PreviewShot("26-wynik-wygrana");}
+                if(OriginalResultShow("NYXA","WYGRYWA PRZECIWNIK","0 : 2","BRAX — NYXA",null)){yield return PreviewWait(1.5f);yield return PreviewShot("27-wynik-przegrana");}
+                if(OriginalResultShow(null,"WYRÓWNANA WALKA","1 : 1","BRAX — NYXA",null)){yield return PreviewWait(1.5f);yield return PreviewShot("28-wynik-remis");}
+                if(OriginalResultShow("KROV","MISTRZ TURNIEJU","2 : 0","KROV — DANNY","bracket")){yield return PreviewWait(1.5f);yield return PreviewShot("29-wynik-turniej");}
                 ShowMenuPage(menuArena);yield return PreviewWait(1.5f);
             }
             ArenaBack();yield return PreviewWait(1.5f);

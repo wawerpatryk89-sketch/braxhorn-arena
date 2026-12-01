@@ -219,6 +219,7 @@ namespace Braxhorn.Arena
             {
                 case "fightFilm":cinema.Skip();break;
                 case "hud":TogglePause();break;
+                case "result":ShowSelection();ShowMenuPage(menuRoster);break;
                 case "login":OriginalTitle();break;
                 case "modes":OriginalTitle();break;
                 case "film":cinema.Skip();break;
