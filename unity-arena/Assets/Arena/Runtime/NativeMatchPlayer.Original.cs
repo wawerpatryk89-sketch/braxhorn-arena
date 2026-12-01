@@ -44,6 +44,7 @@ namespace Braxhorn.Arena
             if(page==menuTitle){OriginalTitle();return true;}
             if(page==menuModes){OriginalModes();return true;}
             if(page==menuRoster&&skin.Page("roster")!=null){OriginalRoster();return true;}
+            if(page==menuArena&&skin.Page("arena")!=null){OriginalArena();return true;}
             return false;
         }
         void LeaveIntegrationPages()
@@ -219,6 +220,7 @@ namespace Braxhorn.Arena
                 case "modes":OriginalTitle();break;
                 case "film":cinema.Skip();break;
                 case "roster":if(rosterSide=="opponent"&&!RosterAutomatic)RosterRole("player");else BackFromRoster();break;
+                case "arena":ArenaBack();break;
                 default:if(skin.Current!=null&&skin.Current.StartsWith("settings:"))OriginalModes();break;
             }
         }
@@ -290,13 +292,124 @@ namespace Braxhorn.Arena
             menuAudio?.Cue(true);RosterPaint(0);ShowMenuPage(menuArena);
         }
 
+        // 8. Wybór areny jak w oryginale: pętla wideo areny na całym ekranie, lista, kategorie,
+        // przesunięcie palcem zmienia arenę, WALCZ trzeba przytrzymać pół sekundy.
+        string arenaCategory="all";
+        UnityEngine.Video.VideoPlayer arenaLoop;
+        RectTransform arenaList;
+        readonly Dictionary<string,RawImage> arenaRows=new Dictionary<string,RawImage>();
+        string ArenaId=>mediaCatalog.Arenas[arenaIndex].id;
+        string[] ArenaVisible(JObject page)=>((JArray)page["categories"][arenaCategory]["ids"]).Values<string>().Where(id=>Array.FindIndex(mediaCatalog.Arenas,a=>a.id==id)>=0).ToArray();
+        void OriginalArena()
+        {
+            var page=skin.Page("arena");if(!OriginalReady||page==null||mediaCatalog==null)return;
+            LeaveIntegrationPages();arenaCategory="all";
+            if(page["rows"][ArenaId]==null)arenaIndex=Mathf.Max(0,Array.FindIndex(mediaCatalog.Arenas,a=>a.id==(string)page["arenas"][0]["id"]));
+            skin.Release(new HashSet<string>());
+            skin.Show("arena",null,()=>
+            {
+                var hits=page["hits"];
+                var whole=skin.Hit("Przesuń, aby zmienić arenę",new JArray(0,0,skin.Size.x,skin.Size.y),null);
+                if(whole){whole.SwipeCss=page["swipePx"]!=null?(float)page["swipePx"]:45;whole.Swiped=ArenaAdvance;}
+                skin.Patch("chrome",page["chrome"]);
+                skin.Hit("Wstecz",hits["back"],ArenaBack);
+                foreach(var category in ((JObject)hits["categories"]).Properties()){var id=category.Name;skin.Hit("Kategoria "+id,category.Value,()=>ArenaFilter(id));}
+                skin.Hit("Dźwięk",hits["sound"],()=>{ToggleSound();ArenaPaint(0);});
+                var confirm=skin.Hit("WALCZ",hits["confirm"],null);
+                if(confirm)
+                {
+                    confirm.HoldSeconds=(page["holdMs"]!=null?(float)page["holdMs"]:500)/1000f;
+                    confirm.Holding=p=>{var frames=(JArray)page["hold"];skin.Patch("hold",frames[Mathf.Clamp(Mathf.RoundToInt(p*(frames.Count-1)),0,frames.Count-1)]);};
+                    confirm.Held=ArenaFight;
+                }
+                ArenaList(page);ArenaPaint(0);ArenaMedia();
+            });
+        }
+        void ArenaList(JObject page)
+        {
+            if(arenaList)Destroy(arenaList.parent.gameObject);arenaRows.Clear();
+            var ids=ArenaVisible(page);var row=(float)page["rowHeight"];var strip=page["strip"];var width=(float)strip[2];
+            var padding=Mathf.Max(0,(float)page["stripContent"]-(((JArray)page["arenas"]).Count+1)*row);
+            arenaList=skin.Scroll("Areny",strip,(ids.Length+1)*row+padding);
+            skin.ImageIn(arenaList,(string)page["rows"]["random"]["file"],new Rect(0,0,width,row));
+            skin.HitIn(arenaList,"Losowa arena",new Rect(0,0,width,row),ArenaRandom);
+            for(var i=0;i<ids.Length;i++)
+            {
+                var id=ids[i];var box=new Rect(0,(i+1)*row,width,row);
+                arenaRows[id]=skin.ImageIn(arenaList,(string)page["rows"][id][id==ArenaId?"on":"idle"]["file"],box);
+                skin.HitIn(arenaList,id,box,()=>{if(id!=ArenaId)ArenaSelect(id,false);});
+            }
+        }
+        void ArenaPaint(float fade)
+        {
+            var page=skin.Page("arena");if(page==null||skin.Current!="arena")return;
+            skin.Patch("categories",page["categories"][arenaCategory]["header"]);
+            skin.Patch("hero",page["hero"][ArenaId],fade);
+            skin.Patch("hold",page["hold"][0]);
+            skin.Patch("sound",fightAudio&&fightAudio.Muted?page["soundOff"]:page["soundOn"]);
+            foreach(var row in arenaRows)skin.Fill(row.Value,(string)page["rows"][row.Key][row.Key==ArenaId?"on":"idle"]["file"]);
+        }
+        void ArenaMedia()
+        {
+            var arena=mediaCatalog.Arenas[arenaIndex];StopArenaLoop();
+            skin.SetPoster(string.IsNullOrEmpty(arena.poster)?null:ArenaMediaCatalog.Url(arena.poster));
+            if(string.IsNullOrEmpty(arena.video))return;
+            var host=new GameObject("Arena preview loop");host.transform.SetParent(transform,false);
+            arenaLoop=host.AddComponent<UnityEngine.Video.VideoPlayer>();arenaLoop.playOnAwake=false;arenaLoop.isLooping=true;arenaLoop.waitForFirstFrame=true;
+            arenaLoop.renderMode=UnityEngine.Video.VideoRenderMode.APIOnly;arenaLoop.audioOutputMode=UnityEngine.Video.VideoAudioOutputMode.None;
+            arenaLoop.source=UnityEngine.Video.VideoSource.Url;arenaLoop.url=ArenaMediaCatalog.Url(arena.video);
+            arenaLoop.errorReceived+=(player,reason)=>Debug.LogWarning("Arena preview video: "+reason);
+            arenaLoop.prepareCompleted+=player=>{if(player==arenaLoop&&!applicationSuspended)player.Play();};
+            try{arenaLoop.Prepare();}catch(Exception e){Debug.LogWarning("Arena preview video: "+e.GetType().Name);}
+        }
+        void StopArenaLoop(){if(!arenaLoop)return;var old=arenaLoop;arenaLoop=null;old.Stop();Destroy(old.gameObject);}
+        void ArenaSelect(string id,bool reveal)
+        {
+            var index=Array.FindIndex(mediaCatalog.Arenas,a=>a.id==id);if(index<0)return;
+            arenaIndex=index;menuAudio?.Cue();RefreshSelection();ArenaPaint(.15f);ArenaMedia();
+            if(reveal&&arenaList)
+            {
+                var page=skin.Page("arena");var ids=ArenaVisible(page);var row=(float)page["rowHeight"];var view=(float)page["strip"][3];
+                var top=(Array.IndexOf(ids,id)+1)*row;var y=arenaList.anchoredPosition.y;
+                if(top<y)y=top;else if(top+row>y+view)y=top+row-view;
+                arenaList.anchoredPosition=new Vector2(0,Mathf.Clamp(y,0,Mathf.Max(0,arenaList.sizeDelta.y-view)));
+            }
+        }
+        void ArenaAdvance(int direction)
+        {
+            var ids=ArenaVisible(skin.Page("arena"));if(ids.Length==0)return;
+            var index=Array.IndexOf(ids,ArenaId);ArenaSelect(ids[((index+direction)%ids.Length+ids.Length)%ids.Length],true);
+        }
+        void ArenaRandom()
+        {
+            var ids=ArenaVisible(skin.Page("arena")).Where(id=>id!=ArenaId).ToArray();if(ids.Length==0)return;
+            ArenaSelect(ids[random.Next(ids.Length)],true);
+        }
+        void ArenaFilter(string category)
+        {
+            var page=skin.Page("arena");if(page["categories"][category]==null)return;
+            arenaCategory=category;menuAudio?.Cue();var ids=ArenaVisible(page);
+            if(ids.Length>0&&Array.IndexOf(ids,ArenaId)<0){arenaIndex=Array.FindIndex(mediaCatalog.Arenas,a=>a.id==ids[0]);RefreshSelection();ArenaMedia();}
+            ArenaList(page);ArenaPaint(.15f);
+        }
+        void ArenaBack(){StopArenaLoop();ShowMenuPage(Modes[modeIndex]=="survival"?menuSetup:menuRoster);}
+        void ArenaFight()
+        {
+            if(loading)return;menuAudio?.Cue(true);StopArenaLoop();skin.Hide();
+            foreach(var p in menuPages)p.SetActive(false);
+            BeginSession();
+        }
+
         void OriginalTick()
         {
             if(skin==null)return;
+            if(arenaLoop&&!skin.Visible)StopArenaLoop();
             // Gdy widać ekran oryginału, menu integracyjne pod spodem nie może przejmować dotyku.
             if(canvas){var ray=canvas.GetComponent<GraphicRaycaster>();if(ray&&ray.enabled==skin.Visible)ray.enabled=!skin.Visible;}
             if(!skin.Visible)return;
             if(skin.Current=="film")skin.SetVideo(cinema&&cinema.Active&&cinemaFrame&&cinemaFrame.enabled?cinemaFrame.texture:null);
+            if(skin.Current=="arena")skin.SetVideo(arenaLoop&&arenaLoop.isPlaying&&arenaLoop.frame>0&&arenaLoop.texture?arenaLoop.texture:null);
+            else if(arenaLoop&&skin.Current!=null)StopArenaLoop();
             if(skin.Current=="login"&&originalMessage)
             {
                 if(originalLoginPending&&!accountBusy){originalLoginPending=false;if(online?.Authenticated==true){originalError="";OriginalFilm();}else originalError=accountMessage.text;}

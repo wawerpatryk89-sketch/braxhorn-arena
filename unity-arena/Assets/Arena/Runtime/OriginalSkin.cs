@@ -39,7 +39,8 @@ namespace Braxhorn.Arena
         const int UiLayer=5;
         RectTransform viewport,root,layer;
         Image backdrop,fade;
-        RawImage picture,incoming,patch,video;
+        RawImage picture,incoming,patch,video,poster;
+        string posterUrl;
         string folder,shownFile;
         Font font;
         Rect lastSafe;
@@ -110,6 +111,7 @@ namespace Braxhorn.Arena
             viewport=new GameObject("Original viewport (safe area)",typeof(RectTransform),typeof(RectMask2D)).GetComponent<RectTransform>();viewport.SetParent(canvas.transform,false);
             root=new GameObject("Original page",typeof(RectTransform)).GetComponent<RectTransform>();root.SetParent(viewport,false);
             root.anchorMin=root.anchorMax=root.pivot=new Vector2(.5f,.5f);root.anchoredPosition=Vector2.zero;
+            poster=NewRaw("Poster",viewport);Stretch(poster.rectTransform);poster.enabled=false;
             video=NewRaw("Film",viewport);Stretch(video.rectTransform);video.enabled=false;if(videoMaterial)video.material=videoMaterial;
             picture=NewRaw("Screen",root);Stretch(picture.rectTransform);
             incoming=NewRaw("Next screen state",root);Stretch(incoming.rectTransform);incoming.enabled=false;
@@ -154,6 +156,7 @@ namespace Braxhorn.Arena
             // Jak w przeglądarce: strona wypełnia cały widok (object-fit: cover dla obrazu ekranu).
             var scale=Mathf.Max(safe.width/Size.x,safe.height/Size.y);root.localScale=new Vector3(scale,scale,1);
             if(video.enabled&&video.texture)CoverVideo();
+            if(poster.enabled&&poster.texture)Cover(poster);
         }
 
         // ---------- obrazy ----------
@@ -196,7 +199,7 @@ namespace Braxhorn.Arena
             if(file!=null){yield return Fetch(file,t=>texture=t);if(token!=generation)yield break;}
             var animate=transition&&Current!=screen&&Current!=null;
             if(animate){yield return Fade(1,.24f,token);if(token!=generation)yield break;}
-            Current=screen;ClearHits();ClearPatches();patch.enabled=false;incoming.enabled=false;video.enabled=false;
+            Current=screen;ClearHits();ClearPatches();patch.enabled=false;incoming.enabled=false;video.enabled=false;ClearPoster();
             picture.texture=texture;picture.enabled=texture;picture.color=Color.white;shownFile=file;backdrop.enabled=true;
             built?.Invoke();
             if(animate){yield return null;yield return null;yield return Fade(0,.24f,token);}else SetFade(0);
@@ -252,13 +255,13 @@ namespace Braxhorn.Arena
             image.texture=texture;Destroy(over.gameObject);
         }
         void ClearPatches(){foreach(var p in named.Values)if(p)Destroy(p.gameObject);named.Clear();}
-        public void Hide(){generation++;Current=null;ClearHits();ClearPatches();SetVisible(false);video.enabled=false;SetFade(0);}
+        public void Hide(){generation++;Current=null;ClearHits();ClearPatches();ClearPoster();SetVisible(false);video.enabled=false;SetFade(0);}
 
         // Film na całym ekranie (object-fit: cover), nad nim tylko przyciski oryginału.
         public void ShowFilm(string screen,Action built)
         {
             if(!Ready)return;generation++;SetVisible(true);Current=screen;ClearHits();ClearPatches();SetFade(0);
-            picture.enabled=false;incoming.enabled=false;patch.enabled=false;backdrop.enabled=true;video.enabled=false;
+            picture.enabled=false;incoming.enabled=false;patch.enabled=false;backdrop.enabled=true;video.enabled=false;ClearPoster();
             built?.Invoke();
         }
         public void SetVideo(Texture texture)
@@ -266,11 +269,67 @@ namespace Braxhorn.Arena
             if(!texture){video.enabled=false;return;}
             video.texture=texture;video.enabled=true;CoverVideo();
         }
-        void CoverVideo()
+        void CoverVideo(){Cover(video);}
+        void Cover(RawImage image)
         {
-            var box=viewport.rect.size;var t=video.texture;if(!t||box.x<=0||box.y<=0)return;
+            var box=viewport.rect.size;var t=image.texture;if(!t||box.x<=0||box.y<=0)return;
             var target=box.x/box.y;var aspect=(float)t.width/t.height;
-            var w=Mathf.Min(1,target/aspect);var h=Mathf.Min(1,aspect/target);video.uvRect=new Rect((1-w)/2,(1-h)/2,w,h);
+            var w=Mathf.Min(1,target/aspect);var h=Mathf.Min(1,aspect/target);image.uvRect=new Rect((1-w)/2,(1-h)/2,w,h);
+        }
+        // Nieruchomy obraz pod wideo (np. plakat areny, zanim ruszy pętla): pełny ekran, object-fit: cover.
+        Texture2D posterOwned;
+        public void SetPoster(string url)
+        {
+            if(url==posterUrl)return;posterUrl=url;var token=generation;
+            if(string.IsNullOrEmpty(url)){ClearPoster();return;}
+            StartCoroutine(PosterRoutine(url,token));
+        }
+        IEnumerator PosterRoutine(string url,int token)
+        {
+            var request=UnityWebRequest.Get(url);request.timeout=30;yield return request.SendWebRequest();
+            if(token==generation&&url==posterUrl&&request.result==UnityWebRequest.Result.Success)
+            {
+                var texture=new Texture2D(2,2,TextureFormat.RGBA32,false,gamma);
+                if(texture.LoadImage(request.downloadHandler.data,true))
+                {
+                    texture.wrapMode=TextureWrapMode.Clamp;if(posterOwned)Destroy(posterOwned);posterOwned=texture;
+                    poster.texture=texture;poster.enabled=true;Cover(poster);
+                }
+                else Destroy(texture);
+            }
+            request.Dispose();
+        }
+        void ClearPoster(){posterUrl=null;if(poster){poster.enabled=false;poster.texture=null;}if(posterOwned){Destroy(posterOwned);posterOwned=null;}}
+
+        // Przewijana lista (np. areny): wiersze to obrazy oryginału, przewijanie palcem jak w przeglądarce.
+        public RectTransform Scroll(string name,JToken rect,float contentHeight)
+        {
+            var view=new GameObject("Scroll: "+name,typeof(RectTransform),typeof(Image),typeof(RectMask2D),typeof(ScrollRect));view.layer=UiLayer;
+            Place((RectTransform)view.transform,rect);hits.Add(view);view.GetComponent<Image>().color=new Color(1,1,1,0);
+            var content=new GameObject("Content",typeof(RectTransform)).GetComponent<RectTransform>();content.gameObject.layer=UiLayer;content.SetParent(view.transform,false);
+            content.anchorMin=new Vector2(0,1);content.anchorMax=new Vector2(1,1);content.pivot=new Vector2(0,1);content.anchoredPosition=Vector2.zero;content.sizeDelta=new Vector2(0,contentHeight);
+            var scroll=view.GetComponent<ScrollRect>();scroll.viewport=(RectTransform)view.transform;scroll.content=content;scroll.horizontal=false;scroll.vertical=true;
+            scroll.movementType=ScrollRect.MovementType.Clamped;scroll.inertia=true;scroll.decelerationRate=.135f;scroll.scrollSensitivity=20;
+            return content;
+        }
+        static void Local(RectTransform r,Transform parent,Rect box)
+        {
+            r.SetParent(parent,false);r.gameObject.layer=UiLayer;r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,1);
+            r.anchoredPosition=new Vector2(box.x,-box.y);r.sizeDelta=new Vector2(box.width,box.height);
+        }
+        public RawImage ImageIn(RectTransform parent,string file,Rect box)
+        {
+            var raw=NewRaw("Image",parent);Local(raw.rectTransform,parent,box);raw.enabled=false;Fill(raw,file);return raw;
+        }
+        public void Fill(RawImage raw,string file)
+        {
+            if(!raw||string.IsNullOrEmpty(file))return;var token=generation;
+            StartCoroutine(Fetch(file,t=>{if(token==generation&&raw&&t){raw.texture=t;raw.enabled=true;}}));
+        }
+        public OriginalHit HitIn(RectTransform parent,string name,Rect box,Action click)
+        {
+            var obj=new GameObject("Touch: "+name,typeof(RectTransform),typeof(Image),typeof(OriginalHit));obj.GetComponent<Image>().color=new Color(1,1,1,0);
+            Local((RectTransform)obj.transform,parent,box);var hit=obj.GetComponent<OriginalHit>();hit.Clicked=click;hit.Units=()=>Units;return hit;
         }
 
         // ---------- dotyk i tekst ----------
@@ -348,14 +407,31 @@ namespace Braxhorn.Arena
     }
 
     // Obszar dotyku z oryginału: stuknięcie = klik, przesunięcie palcem > próg (w pikselach CSS) = gest.
-    public sealed class OriginalHit : MonoBehaviour,IPointerClickHandler,IBeginDragHandler,IDragHandler,IEndDragHandler
+    public sealed class OriginalHit : MonoBehaviour,IPointerClickHandler,IBeginDragHandler,IDragHandler,IEndDragHandler,IPointerDownHandler,IPointerUpHandler,IPointerExitHandler
     {
         public Action Clicked;
         public Action<int> Swiped;
         public float SwipeCss=35;
         public Func<float> Units;
+        // Przytrzymanie (np. WALCZ w wyborze areny): postęp 0..1, po pełnym czasie Held.
+        public Action Held;
+        public Action<float> Holding;
+        public float HoldSeconds=.5f;
         Vector2 start;
-        public void OnPointerClick(PointerEventData e){if(!e.dragging)Clicked?.Invoke();}
+        float holdStart=-1;
+        bool heldDone;
+        public void OnPointerDown(PointerEventData e){if(Held==null)return;holdStart=Time.unscaledTime;heldDone=false;Holding?.Invoke(0);}
+        public void OnPointerUp(PointerEventData e){CancelHold();}
+        public void OnPointerExit(PointerEventData e){CancelHold();}
+        void CancelHold(){if(holdStart<0)return;holdStart=-1;if(!heldDone)Holding?.Invoke(0);}
+        void Update()
+        {
+            if(holdStart<0||Held==null)return;
+            var p=Mathf.Clamp01((Time.unscaledTime-holdStart)/Mathf.Max(.01f,HoldSeconds));Holding?.Invoke(p);
+            if(p>=1){holdStart=-1;heldDone=true;Held();}
+        }
+        void OnDisable(){holdStart=-1;}
+        public void OnPointerClick(PointerEventData e){if(!e.dragging&&!heldDone)Clicked?.Invoke();}
         public void OnBeginDrag(PointerEventData e){start=e.pressPosition;if(Swiped==null)PassDrag(e,ExecuteEvents.beginDragHandler);}
         public void OnDrag(PointerEventData e){if(Swiped==null)PassDrag(e,ExecuteEvents.dragHandler);}
         public void OnEndDrag(PointerEventData e)

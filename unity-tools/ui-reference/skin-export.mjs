@@ -63,6 +63,8 @@ for (const [W, H] of VIEWPORTS) {
   const manifest = {source: BASE, version: 271, viewport: [W, H], scale: DSF, removedModes: ['adventureMode'], screens: {}};
   const ctx = await browser.newContext({viewport: {width: W, height: H}, deviceScaleFactor: DSF, isMobile: true, hasTouch: true, locale: 'pl-PL'});
   if (LOCAL) await routeLocal(ctx); else await routeLive(ctx);
+  // Strona oryginału nie może się przewinąć (kliknięcia automatu potrafią przesunąć widok o kilka pikseli).
+  await ctx.addInitScript(() => { addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); }, true); });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -75,12 +77,18 @@ for (const [W, H] of VIEWPORTS) {
     const e = document.querySelector(s); if (!e) return null; const c = getComputedStyle(e, ps || null);
     return {font: c.fontFamily, size: parseFloat(c.fontSize), weight: +c.fontWeight || 400, italic: c.fontStyle === 'italic', color: c.color, letterSpacing: c.letterSpacing, align: c.textAlign, paddingLeft: parseFloat(c.paddingLeft), paddingRight: parseFloat(c.paddingRight)};
   }, [sel, pseudo]);
+  // Przed każdym zrzutem i pomiarem: widok na 0,0 i kontener gry dokładnie w rogu.
+  const settle = async () => {
+    const off = await page.evaluate(() => { if (scrollX || scrollY) scrollTo(0, 0); const g = document.querySelector('#game'); const r = g ? g.getBoundingClientRect() : {left: 0, top: 0}; return [scrollX, scrollY, r.left, r.top]; });
+    if (off.some(v => Math.abs(v) > 0.01)) { await page.evaluate(() => { scrollTo(0, 0); window.BRAX_VIEWPORT?.fit(); dispatchEvent(new Event('resize')); }); await wait(200); const again = await page.evaluate(() => { const g = document.querySelector('#game'); const r = g ? g.getBoundingClientRect() : {left: 0, top: 0}; return [scrollX, scrollY, r.left, r.top]; }); if (again.some(v => Math.abs(v) > 0.01)) throw new Error('widok przesunięty: ' + again.join(',')); }
+  };
   let tagNo = 0;
   const css = async text => { const id = 'skin' + (++tagNo); await page.evaluate(([i, t]) => { const s = document.createElement('style'); s.id = i; s.textContent = t; document.head.appendChild(s); }, [id, text]); return id; };
   const uncss = id => page.evaluate(i => document.getElementById(i)?.remove(), id);
   const QUIET = '*,*::before,*::after{caret-color:transparent!important}';
   // Pełny stan ekranu (opcjonalnie z ukrytymi elementami, które Unity rysuje samo).
   async function full(file, hide = []) {
+    await settle();
     const id = await css(QUIET + (hide.length ? hide.join(',') + '{visibility:hidden!important}' : ''));
     await wait(150);
     await page.screenshot({path: path.join(dir, file), type: 'jpeg', quality: JPEG});
@@ -89,6 +97,7 @@ for (const [W, H] of VIEWPORTS) {
   }
   // Nieprzezroczysta łata (fragment ekranu) - do zmiennych drobiazgów jak ikona dźwięku.
   async function patch(sel, file, pad = 6) {
+    await settle();
     const r = await rect(sel); if (!r) throw new Error('brak ' + sel);
     const clip = {x: Math.max(0, r[0] - pad), y: Math.max(0, r[1] - pad)}; clip.width = Math.min(W, r[0] + r[2] + pad) - clip.x; clip.height = Math.min(H, r[1] + r[3] + pad) - clip.y;
     file = file.replace(/\.png$/, '.jpg');
@@ -97,6 +106,7 @@ for (const [W, H] of VIEWPORTS) {
   }
   // Przezroczysty element (np. przycisk na filmie) - tylko tam, gdzie pod spodem jest wideo.
   async function element(sel, file, pad = 14) {
+    await settle();
     const r = await rect(sel); if (!r) throw new Error('brak ' + sel);
     const id = await css(QUIET + `html,body{background:transparent!important;background-image:none!important}body *{visibility:hidden!important}${sel},${sel} *{visibility:visible!important}`);
     await wait(80);
@@ -106,7 +116,8 @@ for (const [W, H] of VIEWPORTS) {
     return {file, rect: round([clip.x, clip.y, clip.width, clip.height])};
   }
   // Wszystkie widoczne przyciski ekranu (obszary dotyku w jednostkach CSS).
-  const buttons = scope => page.evaluate(([sc, w, h]) => {
+  const buttons = async scope => { await settle(); return buttonsRaw(scope); };
+  const buttonsRaw = scope => page.evaluate(([sc, w, h]) => {
     const out = {}; let n = 0;
     for (const e of document.querySelectorAll(sc + ' button, ' + sc + ' [role=button], ' + sc + ' [role=tab]')) {
       const r = e.getBoundingClientRect(), s = getComputedStyle(e);
@@ -207,7 +218,7 @@ for (const [W, H] of VIEWPORTS) {
   // 7. WYBÓR ZAWODNIKA (walka 1 vs 1): tło na rolę + karty jako łaty na każdym miejscu karuzeli.
   try {
     for (let i = 0; i < 20 && (await focused()) !== 'fightMode'; i++) await tap('#modeFollowing', 450);
-    await tap('#modePlay', 2200); await tap('#setupNext', 3500);
+    await tap('#modePlay', 2200); await tap('#setupNext', 3500); await settle();
     const R = (fn, arg) => page.evaluate(([f, a]) => { const r = window.BRAX_ROSTER; if (f === 'role') r.setRole(a); else if (f === 'choose') r.choose(a); return r.state(); }, [fn, arg]);
     const s = {names: ['BRAX', 'NYXA', 'VEXA', 'KROV', 'NINA', 'DANNY', 'BEAR', 'DEMON'], roles: {}, cards: {}, tabs: {}, counts: [], dots: []};
     const st0 = await R('state');
@@ -256,6 +267,60 @@ for (const [W, H] of VIEWPORTS) {
     await R('role', 'player'); await R('choose', s.defaults.player); await R('role', 'opponent'); await R('choose', s.defaults.opponent); await R('role', 'player');
     manifest.screens.roster = s; save();
   } catch (e) { errors.push('zawodnicy: ' + e.message); }
+
+  // 8. WYBÓR ARENY: w tle wideo areny (Unity), nad nim przezroczyste warstwy oryginału:
+  // stałe elementy, nagłówek kategorii, nazwa areny, wiersze listy i pierścień przytrzymania WALCZ.
+  try {
+    await page.evaluate(() => { document.querySelector('#selection').classList.add('off'); document.querySelector('#arenaSelection').classList.remove('off'); });
+    await wait(3000); await settle();
+    const picker = (fn, arg) => page.evaluate(([f, a]) => window.BRAX_ARENA_PICKER[f](a), [fn, arg]);
+    const hideDeep = list => list.map(h => `${h},${h} *{visibility:hidden!important}`).join('');
+    const iso = (sel, hide = []) => QUIET + `html,body{background:transparent!important;background-image:none!important}body *{visibility:hidden!important}${sel},${sel} *{visibility:visible!important}` + hideDeep(hide);
+    async function layerShot(file, cssText, clip) {
+      await settle();
+      const id = await css(cssText); await wait(120);
+      await page.screenshot({path: path.join(dir, file), omitBackground: true, ...(clip ? {clip} : {})});
+      await uncss(id);
+      return {file, rect: clip ? round([clip.x, clip.y, clip.width, clip.height]) : [0, 0, W, H]};
+    }
+    const boxClip = async (sel, pad = 0) => { const r = await rect(sel); const x = Math.max(0, r[0] - pad), y = Math.max(0, r[1] - pad); return {x, y, width: Math.min(W, r[0] + r[2] + pad) - x, height: Math.min(H, r[1] + r[3] + pad) - y}; };
+    const A = {holdMs: 500, swipePx: 45, categories: {}, hero: {}, rows: {}, hold: []};
+    A.arenas = await page.evaluate(() => [...document.querySelectorAll('#arenaStrip .arena-thumb')].map(e => ({id: e.id.slice(6), name: e.querySelector('strong').textContent.trim()})));
+    await picker('select', A.arenas[0].id); await wait(600);
+    A.strip = await rect('#arenaStrip');
+    A.stripContent = await page.$eval('#arenaStrip', e => e.scrollHeight);
+    A.rowHeight = (await rect('#arenaRandom'))[3];
+    A.chrome = await layerShot('arena-chrome.png', iso('#arenaSelection', ['#arenaBackground', '#arenaStrip', '#arenaCategories', '#arenaHero', '#arenaSelection .arena-fight-control']) + '#arenaSelection,#arenaSelection .menu-art{background:transparent!important;background-image:none!important}');
+    A.hits = {back: await rect('#backFighter'), confirm: await rect('#arenaConfirm'), sound: await rect('#menuSound'), categories: {}};
+    for (const cat of await page.evaluate(() => [...document.querySelectorAll('#arenaCategories [data-category]')].map(b => b.dataset.category))) {
+      await page.$eval(`#arenaCategories [data-category="${cat}"]`, e => e.click()); await wait(500);
+      A.hits.categories[cat] = await rect(`#arenaCategories [data-category="${cat}"]`);
+      A.categories[cat] = {ids: await page.evaluate(() => [...document.querySelectorAll('#arenaStrip .arena-thumb')].filter(e => !e.hidden).map(e => e.id.slice(6))), header: await layerShot(`arena-cats-${cat}.png`, iso('#arenaCategories'), await boxClip('#arenaCategories', 4))};
+    }
+    await page.$eval('#arenaCategories [data-category="all"]', e => e.click()); await wait(500);
+    const rowShot = async (sel, file) => { await page.$eval(sel, e => { const strip = document.querySelector('#arenaStrip'); strip.scrollTop = Math.max(0, e.offsetTop - (strip.clientHeight - e.offsetHeight) / 2); }); await wait(260); await settle(); return layerShot(file, iso(sel), await boxClip(sel, 0)); };
+    A.rows.random = await rowShot('#arenaRandom', 'arena-row-random.png');
+    for (let i = 0; i < A.arenas.length; i++) {
+      const id = A.arenas[i].id, other = A.arenas[(i + 1) % A.arenas.length].id;
+      await picker('select', other); await wait(380);
+      const idle = await rowShot('#arena-' + id, `arena-row-${id}.png`);
+      await picker('select', id); await wait(420);
+      const on = await rowShot('#arena-' + id, `arena-row-${id}-on.png`);
+      A.rows[id] = {idle, on};
+      A.hero[id] = await layerShot(`arena-hero-${id}.png`, iso('#arenaHero'), await boxClip('#arenaHero', 6));
+    }
+    await picker('select', A.arenas[0].id); await page.$eval('#arenaStrip', e => { e.scrollTop = 0; }); await wait(400);
+    const control = '#arenaSelection .arena-fight-control';
+    for (let k = 0; k <= 10; k++) {
+      await page.evaluate(v => { const c = document.querySelector('#arenaConfirm'); c.style.setProperty('--hold', String(v)); c.classList.toggle('is-holding', v > 0); }, k / 10);
+      A.hold.push(await layerShot(`arena-hold-${k}.png`, iso(control), await boxClip(control, 12)));
+    }
+    await page.evaluate(() => { const c = document.querySelector('#arenaConfirm'); c.style.setProperty('--hold', '0'); c.classList.remove('is-holding'); });
+    A.soundOn = await layerShot('arena-sound-on.png', iso('#menuSound'), await boxClip('#menuSound', 6));
+    await tap('#menuSound', 500); A.soundOff = await layerShot('arena-sound-off.png', iso('#menuSound'), await boxClip('#menuSound', 6)); await tap('#menuSound', 500);
+    A.reference = await full('arena-reference.jpg');
+    manifest.screens.arena = A; save();
+  } catch (e) { errors.push('arena: ' + e.message); }
 
   manifest.errors = errors.slice(0, 20);
   save();

@@ -56,9 +56,13 @@ namespace Braxhorn.Arena
             RosterStep(1);yield return PreviewWait(1f);yield return PreviewShot("12-zawodnicy-przewiniete");
             RosterTap(0);yield return PreviewWait(1f);yield return PreviewShot("13-zawodnicy-rywal");
             RosterStep(2);yield return PreviewWait(1f);yield return PreviewShot("14-rywal-przewiniety");
-            RosterTap(0);yield return PreviewWait(1.5f);yield return PreviewShot("15-arena-jeszcze-stara");
-            ShowMenuPage(menuRoster);yield return PreviewWait(1.5f);
-            BackFromRoster();yield return PreviewWait(1.2f);yield return PreviewShot("16-powrot-do-ustawien");
+            RosterTap(0);yield return PreviewWait(2.5f);yield return PreviewShot("15-arena");
+            ArenaAdvance(1);yield return PreviewWait(1.5f);yield return PreviewShot("16-arena-nastepna");
+            ArenaFilter("nature");yield return PreviewWait(1.5f);yield return PreviewShot("17-arena-natura");
+            ArenaFilter("all");ArenaSelect("winter-station",true);yield return PreviewWait(1.5f);
+            skin.Patch("hold",skin.Page("arena")?["hold"]?[6]);yield return PreviewWait(.5f);yield return PreviewShot("18-arena-koniec-listy-przytrzymanie");
+            ArenaBack();yield return PreviewWait(1.5f);
+            BackFromRoster();yield return PreviewWait(1.2f);yield return PreviewShot("19-powrot-do-ustawien");
             Debug.Log("ARENA_UI_PREVIEW_DONE");
             Application.Quit(0);
         }
