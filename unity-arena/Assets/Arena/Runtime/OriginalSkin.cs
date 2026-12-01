@@ -235,27 +235,31 @@ namespace Braxhorn.Arena
         // Nazwane łaty (np. karty zawodników na miejscach karuzeli): nieprzezroczyste fragmenty oryginału,
         // przy zmianie płynne przenikanie. Łata zawiera tło spod elementu, więc składa się piksel w piksel.
         readonly Dictionary<string,RawImage> named=new Dictionary<string,RawImage>();
+        readonly Dictionary<string,int> namedVersion=new Dictionary<string,int>();
         public void Patch(string key,JToken item,float fadeSeconds=0)
         {
             named.TryGetValue(key,out var image);
+            namedVersion.TryGetValue(key,out var version);namedVersion[key]=++version;
             if(item==null||item.Type==JTokenType.Null){if(image)image.enabled=false;return;}
             var file=(string)item["file"];var token=generation;
             if(!image){image=NewRaw("Patch "+key,root);image.enabled=false;named[key]=image;layer.SetAsLastSibling();}
             var rect=item["rect"];var r=image.rectTransform;r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,1);
-            StartCoroutine(PatchRoutine(image,file,new Vector2((float)rect[0],-(float)rect[1]),new Vector2((float)rect[2],(float)rect[3]),fadeSeconds,token));
+            StartCoroutine(PatchRoutine(key,version,image,file,new Vector2((float)rect[0],-(float)rect[1]),new Vector2((float)rect[2],(float)rect[3]),fadeSeconds,token));
         }
-        IEnumerator PatchRoutine(RawImage image,string file,Vector2 at,Vector2 size,float seconds,int token)
+        IEnumerator PatchRoutine(string key,int version,RawImage image,string file,Vector2 at,Vector2 size,float seconds,int token)
         {
             Texture2D texture=null;yield return Fetch(file,t=>texture=t);
-            if(token!=generation||!texture||!image)yield break;
+            // Liczy się tylko ostatnie zlecenie dla danej łaty (szybkie zmiany nie mogą zostawić starego obrazu).
+            bool Stale()=>token!=generation||!image||!namedVersion.TryGetValue(key,out var now)||now!=version;
+            if(Stale()||!texture)yield break;
             var r=image.rectTransform;
             if(seconds<=0||!image.enabled||!image.texture||r.anchoredPosition!=at||r.sizeDelta!=size){r.anchoredPosition=at;r.sizeDelta=size;image.texture=texture;image.enabled=true;image.color=Color.white;yield break;}
             var over=NewRaw("Patch fade",root);over.transform.SetSiblingIndex(image.transform.GetSiblingIndex()+1);layer.SetAsLastSibling();
             var o=over.rectTransform;o.anchorMin=o.anchorMax=o.pivot=new Vector2(0,1);o.anchoredPosition=at;o.sizeDelta=size;over.texture=texture;
-            for(var t=0f;t<seconds;t+=Time.unscaledDeltaTime){if(token!=generation||!image){Destroy(over.gameObject);yield break;}var k=t/seconds;over.color=new Color(1,1,1,k*k*(3-2*k));yield return null;}
-            image.texture=texture;Destroy(over.gameObject);
+            for(var t=0f;t<seconds;t+=Time.unscaledDeltaTime){if(Stale()){Destroy(over.gameObject);yield break;}var k=t/seconds;over.color=new Color(1,1,1,k*k*(3-2*k));yield return null;}
+            Destroy(over.gameObject);if(!Stale())image.texture=texture;
         }
-        void ClearPatches(){foreach(var p in named.Values)if(p)Destroy(p.gameObject);named.Clear();}
+        void ClearPatches(){foreach(var p in named.Values)if(p)Destroy(p.gameObject);named.Clear();namedVersion.Clear();}
         public void Hide(){generation++;Current=null;ClearHits();ClearPatches();ClearPoster();SetVisible(false);video.enabled=false;SetFade(0);}
 
         // Film na całym ekranie (object-fit: cover), nad nim tylko przyciski oryginału.

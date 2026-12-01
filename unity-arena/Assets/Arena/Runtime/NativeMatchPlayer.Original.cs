@@ -322,7 +322,7 @@ namespace Braxhorn.Arena
                     confirm.Holding=p=>{var frames=(JArray)page["hold"];skin.Patch("hold",frames[Mathf.Clamp(Mathf.RoundToInt(p*(frames.Count-1)),0,frames.Count-1)]);};
                     confirm.Held=ArenaFight;
                 }
-                ArenaList(page);ArenaPaint(0);ArenaMedia();
+                ArenaList(page);ArenaReveal();ArenaPaint(0);ArenaMedia();
             });
         }
         void ArenaList(JObject page)
@@ -367,13 +367,15 @@ namespace Braxhorn.Arena
         {
             var index=Array.FindIndex(mediaCatalog.Arenas,a=>a.id==id);if(index<0)return;
             arenaIndex=index;menuAudio?.Cue();RefreshSelection();ArenaPaint(.15f);ArenaMedia();
-            if(reveal&&arenaList)
-            {
-                var page=skin.Page("arena");var ids=ArenaVisible(page);var row=(float)page["rowHeight"];var view=(float)page["strip"][3];
-                var top=(Array.IndexOf(ids,id)+1)*row;var y=arenaList.anchoredPosition.y;
-                if(top<y)y=top;else if(top+row>y+view)y=top+row-view;
-                arenaList.anchoredPosition=new Vector2(0,Mathf.Clamp(y,0,Mathf.Max(0,arenaList.sizeDelta.y-view)));
-            }
+            if(reveal)ArenaReveal();
+        }
+        void ArenaReveal()
+        {
+            if(!arenaList)return;
+            var page=skin.Page("arena");var ids=ArenaVisible(page);var row=(float)page["rowHeight"];var view=(float)page["strip"][3];
+            var top=(Array.IndexOf(ids,ArenaId)+1)*row;var y=arenaList.anchoredPosition.y;
+            if(top<y)y=top;else if(top+row>y+view)y=top+row-view;
+            arenaList.anchoredPosition=new Vector2(0,Mathf.Clamp(y,0,Mathf.Max(0,arenaList.sizeDelta.y-view)));
         }
         void ArenaAdvance(int direction)
         {
