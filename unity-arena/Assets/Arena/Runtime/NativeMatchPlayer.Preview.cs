@@ -47,8 +47,13 @@ namespace Braxhorn.Arena
             ToggleSound();SoundPatch(skin.Page("settings:fightMode"));yield return PreviewWait(.6f);yield return PreviewShot("09-dzwiek-wylaczony");ToggleSound();
             OriginalSettings("mode-training");yield return PreviewWait(1.5f);yield return PreviewShot("10-trening");
             OriginalSettings("fightMode");yield return PreviewWait(1.2f);
-            ShowMenuPage(menuRoster);yield return PreviewWait(1.5f);yield return PreviewShot("11-zawodnicy-jeszcze-stare");
-            BackFromRoster();yield return PreviewWait(1.2f);yield return PreviewShot("12-powrot-do-ustawien");
+            ShowMenuPage(menuRoster);yield return PreviewWait(2f);yield return PreviewShot("11-zawodnicy-ty");
+            RosterStep(1);yield return PreviewWait(1f);yield return PreviewShot("12-zawodnicy-przewiniete");
+            RosterTap(0);yield return PreviewWait(1f);yield return PreviewShot("13-zawodnicy-rywal");
+            RosterStep(2);yield return PreviewWait(1f);yield return PreviewShot("14-rywal-przewiniety");
+            RosterTap(0);yield return PreviewWait(1.5f);yield return PreviewShot("15-arena-jeszcze-stara");
+            ShowMenuPage(menuRoster);yield return PreviewWait(1.5f);
+            BackFromRoster();yield return PreviewWait(1.2f);yield return PreviewShot("16-powrot-do-ustawien");
             Debug.Log("ARENA_UI_PREVIEW_DONE");
             Application.Quit(0);
         }
