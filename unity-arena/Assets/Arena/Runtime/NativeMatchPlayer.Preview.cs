@@ -24,7 +24,9 @@ namespace Braxhorn.Arena
         IEnumerator PreviewShot(string name)
         {
             yield return new WaitForEndOfFrame();
-            var texture=ScreenCapture.CaptureScreenshotAsTexture();
+            // Bez modułu ScreenCapture: odczyt bufora ekranu po narysowaniu całej klatki (z interfejsem).
+            var texture=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+            texture.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);texture.Apply(false);
             File.WriteAllBytes(Path.Combine(previewDirectory,name+".png"),texture.EncodeToPNG());Destroy(texture);
             Debug.Log("ARENA_UI_PREVIEW "+name+" "+Screen.width+"x"+Screen.height+" screen="+(skin?skin.Current:"-"));
         }
