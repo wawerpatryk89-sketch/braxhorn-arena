@@ -19,13 +19,13 @@ function mirrorPath(u) {
   let p = decodeURIComponent(url.pathname);
   if (p.endsWith('/')) p += 'index.html';
   if (url.pathname.startsWith('/api/')) p = '/_api' + p + (url.search ? '__' + url.search.slice(1).replace(/[^a-zA-Z0-9=&._-]/g, '_') : '') + '.json';
-  return path.join(MIRROR, p);
+  return path.join(MIRROR, p.replace(/[:"<>|*?\r\n]/g, '_'));
 }
 
 async function onResponse(res) {
   try {
     const u = res.url();
-    if (!u.startsWith(BASE) || res.status() >= 300 || MEDIA.test(u)) return;
+    if (!u.startsWith(BASE) || res.status() >= 300 || MEDIA.test(u) || u.includes('/cdn-cgi/')) return;
     const ct = res.headers()['content-type'] || '';
     if (/video|audio/.test(ct)) return;
     if (new URL(u).pathname.startsWith('/api/fighter-media')) return;
