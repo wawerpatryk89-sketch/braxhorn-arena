@@ -43,6 +43,7 @@ namespace Braxhorn.Arena
             if(!OriginalReady)return false;
             if(page==menuTitle){OriginalTitle();return true;}
             if(page==menuModes){OriginalModes();return true;}
+            if(page==menuRoster&&skin.Page("roster")!=null){OriginalRoster();return true;}
             return false;
         }
         void LeaveIntegrationPages()
@@ -199,6 +200,7 @@ namespace Braxhorn.Arena
                 }
                 skin.Hit("Podgląd",hits["spectatorMode"]?["rect"],()=>{spectatorRequested=true;menuAudio?.Cue(true);ShowMenuPage(menuRoster);});
                 skin.Hit("Wybierz zawodnika",hits["setupNext"]?["rect"],()=>{spectatorRequested=false;menuAudio?.Cue(true);ShowMenuPage(menuRoster);});
+                skin.Preload(new[]{(string)skin.Page("roster")?["roles"]?["player"]?["background"]});
                 skin.Hit("Dźwięk",hits["menuSound"]?["rect"],()=>OriginalSound(page));
                 SoundPatch(page);
             });
@@ -216,6 +218,7 @@ namespace Braxhorn.Arena
                 case "login":OriginalTitle();break;
                 case "modes":OriginalTitle();break;
                 case "film":cinema.Skip();break;
+                case "roster":if(rosterSide=="opponent"&&!RosterAutomatic)RosterRole("player");else BackFromRoster();break;
                 default:if(skin.Current!=null&&skin.Current.StartsWith("settings:"))OriginalModes();break;
             }
         }
@@ -224,6 +227,67 @@ namespace Braxhorn.Arena
         {
             if(!OriginalReady){ShowMenuPage(menuTitle);return;}
             if(OriginalModeIds.ContainsKey(settingsMode)&&Modes[modeIndex]==OriginalModeIds[settingsMode])OriginalSettings(settingsMode);else OriginalModes();
+        }
+
+        // 7. Wybór zawodnika jak w oryginale: przeglądanie nie zatwierdza; dotknięcie karty na środku
+        // (lub sąsiedniej) wybiera Ciebie, potem rywala; karty z brzegu tylko przewijają.
+        string rosterSide="player";
+        Text rosterChipName,rosterChipYou;
+        bool RosterAutomatic=>Modes[modeIndex]=="arcade"||Modes[modeIndex]=="tournament"||Modes[modeIndex]=="survival";
+        int RosterPlayer=>Mathf.Max(0,Array.IndexOf(Roster,Base(Variants[variantIndex])));
+        int RosterCurrent=>rosterSide=="player"?RosterPlayer:opponentIndex;
+        void OriginalRoster()
+        {
+            var page=skin.Page("roster");if(!OriginalReady||page==null)return;
+            LeaveIntegrationPages();menuCurrent=menuRoster;RefreshMenuAudio();rosterSide="player";
+            skin.Release(new HashSet<string>());
+            skin.Show("roster",(string)page["roles"]["player"]["background"],()=>
+            {
+                var hits=page["roles"]["player"]["hits"];
+                skin.Hit("Wstecz",hits["rosterBack"]?["rect"],BackFromRoster);
+                skin.Hit("01 TY",hits["rosterPlayer"]?["rect"],()=>RosterRole("player"));
+                skin.Hit("02 RYWAL",hits["rosterOpponent"]?["rect"],()=>RosterRole("opponent"));
+                foreach(var off in new[]{-2,-1,0,1,2})
+                {
+                    var o=off;var hit=skin.Hit("Karta "+off,page["slots"][off.ToString()],()=>RosterTap(o));
+                    if(hit)hit.Swiped=RosterStep;
+                }
+                skin.Hit("Dźwięk",page["soundRect"],()=>{ToggleSound();RosterPaint(0);});
+                var chip=page["chip"];
+                rosterChipName=skin.Label("Gracz",chip["name"]["rect"],chip["name"]["style"],TextAnchor.MiddleLeft);
+                rosterChipYou=skin.Label("TY",chip["you"]["rect"],chip["you"]["style"],TextAnchor.MiddleLeft);
+                RosterPaint(0);
+            });
+        }
+        void RosterPaint(float fade)
+        {
+            var page=skin.Page("roster");if(page==null||skin.Current!="roster")return;
+            var role=rosterSide;var current=RosterCurrent;var cards=page["cards"][role];
+            foreach(var off in new[]{-2,-1,0,1,2})skin.Patch("card"+off,cards[off.ToString()]?[(current+off+8)%8],fade);
+            skin.Patch("tabs",page["tabs"][role]?[RosterPlayer]?[opponentIndex]);
+            skin.Patch("count",page["counts"][current]);skin.Patch("dots",page["dots"][current]);
+            skin.Patch("chip",page["chip"]["blank"]);
+            skin.Patch("sound",fightAudio&&fightAudio.Muted?page["soundOff"]:null);
+            if(rosterChipName){rosterChipName.text=online?.Authenticated==true&&!string.IsNullOrEmpty(online.Name)?online.Name:"GRACZ";rosterChipName.transform.SetAsLastSibling();}
+            if(rosterChipYou){rosterChipYou.text="TY";rosterChipYou.transform.SetAsLastSibling();}
+        }
+        void RosterChoose(int fighter)
+        {
+            if(rosterSide=="player"){var v=Array.IndexOf(Variants,Roster[fighter]);if(v>=0)variantIndex=v;}else opponentIndex=fighter;
+            menuAudio?.Cue();RefreshSelection();
+        }
+        void RosterStep(int direction){RosterChoose((RosterCurrent+direction+8)%8);RosterPaint(.25f);}
+        void RosterRole(string role)
+        {
+            if(role=="opponent"&&RosterAutomatic||role==rosterSide)return;
+            rosterSide=role;skin.SetState((string)skin.Page("roster")["roles"][role]["background"],.2f);RosterPaint(.2f);
+        }
+        void RosterTap(int offset)
+        {
+            RosterChoose((RosterCurrent+offset+8)%8);
+            if(Mathf.Abs(offset)==2){RosterPaint(.25f);return;}
+            if(rosterSide=="player"&&!RosterAutomatic){menuAudio?.Cue(true);RosterRole("opponent");if(offset!=0)RosterPaint(.25f);return;}
+            menuAudio?.Cue(true);RosterPaint(0);ShowMenuPage(menuArena);
         }
 
         void OriginalTick()

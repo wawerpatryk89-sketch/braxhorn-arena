@@ -155,7 +155,7 @@ namespace Braxhorn.Arena
             if(file!=null){yield return Fetch(file,t=>texture=t);if(token!=generation)yield break;}
             var animate=transition&&Current!=screen&&Current!=null;
             if(animate){yield return Fade(1,.24f,token);if(token!=generation)yield break;}
-            Current=screen;ClearHits();patch.enabled=false;incoming.enabled=false;video.enabled=false;
+            Current=screen;ClearHits();ClearPatches();patch.enabled=false;incoming.enabled=false;video.enabled=false;
             picture.texture=texture;picture.enabled=texture;picture.color=Color.white;shownFile=file;backdrop.enabled=true;
             built?.Invoke();
             if(animate){yield return null;yield return null;yield return Fade(0,.24f,token);}else SetFade(0);
@@ -187,12 +187,37 @@ namespace Braxhorn.Arena
             var file=(string)item["file"];var token=generation;
             StartCoroutine(Fetch(file,t=>{if(token!=generation||!t)return;patch.texture=t;patch.enabled=true;var r=patch.rectTransform;r.SetParent(root,false);r.SetSiblingIndex(layer.GetSiblingIndex());r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,1);var rect=item["rect"];r.anchoredPosition=new Vector2((float)rect[0],-(float)rect[1]);r.sizeDelta=new Vector2((float)rect[2],(float)rect[3]);}));
         }
-        public void Hide(){generation++;Current=null;ClearHits();if(canvas)canvas.enabled=false;video.enabled=false;SetFade(0);}
+        // Nazwane łaty (np. karty zawodników na miejscach karuzeli): nieprzezroczyste fragmenty oryginału,
+        // przy zmianie płynne przenikanie. Łata zawiera tło spod elementu, więc składa się piksel w piksel.
+        readonly Dictionary<string,RawImage> named=new Dictionary<string,RawImage>();
+        public void Patch(string key,JToken item,float fadeSeconds=0)
+        {
+            named.TryGetValue(key,out var image);
+            if(item==null||item.Type==JTokenType.Null){if(image)image.enabled=false;return;}
+            var file=(string)item["file"];var token=generation;
+            if(!image){image=NewRaw("Patch "+key,root);image.enabled=false;named[key]=image;}
+            image.transform.SetSiblingIndex(layer.GetSiblingIndex());
+            var rect=item["rect"];var r=image.rectTransform;r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,1);
+            StartCoroutine(PatchRoutine(image,file,new Vector2((float)rect[0],-(float)rect[1]),new Vector2((float)rect[2],(float)rect[3]),fadeSeconds,token));
+        }
+        IEnumerator PatchRoutine(RawImage image,string file,Vector2 at,Vector2 size,float seconds,int token)
+        {
+            Texture2D texture=null;yield return Fetch(file,t=>texture=t);
+            if(token!=generation||!texture||!image)yield break;
+            var r=image.rectTransform;
+            if(seconds<=0||!image.enabled||!image.texture||r.anchoredPosition!=at||r.sizeDelta!=size){r.anchoredPosition=at;r.sizeDelta=size;image.texture=texture;image.enabled=true;image.color=Color.white;yield break;}
+            var over=NewRaw("Patch fade",root);over.transform.SetSiblingIndex(image.transform.GetSiblingIndex()+1);
+            var o=over.rectTransform;o.anchorMin=o.anchorMax=o.pivot=new Vector2(0,1);o.anchoredPosition=at;o.sizeDelta=size;over.texture=texture;
+            for(var t=0f;t<seconds;t+=Time.unscaledDeltaTime){if(token!=generation||!image){Destroy(over.gameObject);yield break;}var k=t/seconds;over.color=new Color(1,1,1,k*k*(3-2*k));yield return null;}
+            image.texture=texture;Destroy(over.gameObject);
+        }
+        void ClearPatches(){foreach(var p in named.Values)if(p)Destroy(p.gameObject);named.Clear();}
+        public void Hide(){generation++;Current=null;ClearHits();ClearPatches();if(canvas)canvas.enabled=false;video.enabled=false;SetFade(0);}
 
         // Film na całym ekranie (object-fit: cover), nad nim tylko przyciski oryginału.
         public void ShowFilm(string screen,Action built)
         {
-            if(!Ready)return;generation++;canvas.enabled=true;Current=screen;ClearHits();SetFade(0);
+            if(!Ready)return;generation++;canvas.enabled=true;Current=screen;ClearHits();ClearPatches();SetFade(0);
             picture.enabled=false;incoming.enabled=false;patch.enabled=false;backdrop.enabled=true;video.enabled=false;
             built?.Invoke();
         }

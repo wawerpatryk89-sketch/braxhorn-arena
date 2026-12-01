@@ -91,7 +91,8 @@ for (const [W, H] of VIEWPORTS) {
   async function patch(sel, file, pad = 6) {
     const r = await rect(sel); if (!r) throw new Error('brak ' + sel);
     const clip = {x: Math.max(0, r[0] - pad), y: Math.max(0, r[1] - pad)}; clip.width = Math.min(W, r[0] + r[2] + pad) - clip.x; clip.height = Math.min(H, r[1] + r[3] + pad) - clip.y;
-    await page.screenshot({path: path.join(dir, file), type: 'png', clip});
+    file = file.replace(/\.png$/, '.jpg');
+    await page.screenshot({path: path.join(dir, file), type: 'jpeg', quality: JPEG, clip});
     return {file, rect: round([clip.x, clip.y, clip.width, clip.height])};
   }
   // Przezroczysty element (np. przycisk na filmie) - tylko tam, gdzie pod spodem jest wideo.
@@ -196,6 +197,59 @@ for (const [W, H] of VIEWPORTS) {
     manifest.screens['settings:' + mode] = s; save();
     await tap('#closeModeSettings', 1500);
   }
+
+  // 7. WYBÓR ZAWODNIKA (walka 1 vs 1): tło na rolę + karty jako łaty na każdym miejscu karuzeli.
+  try {
+    for (let i = 0; i < 20 && (await focused()) !== 'fightMode'; i++) await tap('#modeFollowing', 450);
+    await tap('#modePlay', 2200); await tap('#setupNext', 3500);
+    const R = (fn, arg) => page.evaluate(([f, a]) => { const r = window.BRAX_ROSTER; if (f === 'role') r.setRole(a); else if (f === 'choose') r.choose(a); return r.state(); }, [fn, arg]);
+    const s = {names: ['BRAX', 'NYXA', 'VEXA', 'KROV', 'NINA', 'DANNY', 'BEAR', 'DEMON'], roles: {}, cards: {}, tabs: {}, counts: [], dots: []};
+    const st0 = await R('state');
+    s.defaults = {player: st0.player ?? 0, opponent: st0.opponent ?? 1};
+    const hideAll = ['#rosterCarousel .rc-card', '.roster-role', '#rosterCount', '.carousel-dots', '.ui-player-chip span', '.ui-player-chip b'];
+    for (const role of ['player', 'opponent']) {
+      await R('role', role); await wait(700);
+      const r = {background: await full(`roster-${role}.jpg`, hideAll), instruction: await page.$eval('#rosterInstruction', e => e.innerText.trim())};
+      r.hits = await buttons('#selection');
+      s.roles[role] = r;
+      // miejsca kart: przesunięcie -2..2 względem karty na środku
+      s.cards[role] = {};
+      for (let f = 0; f < 8; f++) {
+        for (const off of [-2, -1, 0, 1, 2]) {
+          const current = ((f - off) % 8 + 8) % 8;
+          await R('choose', current); await wait(420);
+          const item = await patch(`#rosterCarousel .rc-card[data-index="${f}"]`, `roster-${role}-${f}-${off < 0 ? 'm' + -off : 'p' + off}.jpg`.replace('.jpg', '.png'), 8);
+          (s.cards[role][off] = s.cards[role][off] || [])[f] = item;
+          if (role === 'player' && off === 0) {
+            s.counts[f] = await patch('#rosterCount', `roster-count-${f + 1}.png`, 4);
+            s.dots[f] = await patch('.carousel-dots', `roster-dots-${f + 1}.png`, 4);
+          }
+        }
+      }
+      if (role === 'player') s.slots = {};
+      for (const off of [-2, -1, 0, 1, 2]) s.slots[off] = await page.evaluate(o => { const c = [...document.querySelectorAll('#rosterCarousel .rc-card')].find(e => +e.style.getPropertyValue('--offset') === o); if (!c) return null; const b = c.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; }, off);
+    }
+    // zakładki "01 TY · X" / "02 RYWAL · Y" dla każdej pary
+    for (const role of ['player', 'opponent']) {
+      s.tabs[role] = [];
+      for (let p = 0; p < 8; p++) {
+        s.tabs[role][p] = [];
+        for (let o = 0; o < 8; o++) {
+          await R('role', 'player'); await R('choose', p); await R('role', 'opponent'); await R('choose', o); await R('role', role); await wait(120);
+          s.tabs[role][p][o] = await patch('.roster-role', `roster-tabs-${role}-${p}-${o}.png`, 2);
+        }
+      }
+    }
+    // chip gracza bez nazwy (nazwę rysuje Unity czcionką oryginału)
+    s.chip = {blank: await patch('.ui-player-chip', 'roster-chip.png', 2)};
+    await css('.ui-player-chip span,.ui-player-chip b{visibility:hidden!important}').then(async id => { s.chip.blank = await patch('.ui-player-chip', 'roster-chip-blank.png', 2); await uncss(id); });
+    s.chip.name = {rect: await rect('.ui-player-chip span'), style: await style('.ui-player-chip span')};
+    s.chip.you = {rect: await rect('.ui-player-chip b'), style: await style('.ui-player-chip b')};
+    s.soundRect = await rect('#rosterBoard .ui-sound');
+    s.soundOff = await (async () => { const sel = '#rosterBoard .ui-sound'; await tap(sel, 500); const off = await patch(sel, 'roster-sound-off.png'); await tap(sel, 500); return off; })().catch(() => null);
+    await R('role', 'player'); await R('choose', s.defaults.player); await R('role', 'opponent'); await R('choose', s.defaults.opponent); await R('role', 'player');
+    manifest.screens.roster = s; save();
+  } catch (e) { errors.push('zawodnicy: ' + e.message); }
 
   manifest.errors = errors.slice(0, 20);
   save();

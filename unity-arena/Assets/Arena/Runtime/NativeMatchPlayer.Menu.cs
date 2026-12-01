@@ -258,7 +258,7 @@ namespace Braxhorn.Arena
                 soundControl.SetActive(!loading);Place(soundControl,uiRoot,inGame?new Rect(708,12,132,36):new Rect(918,0,106,24));
                 soundControl.GetComponentInChildren<Text>().fontSize=inGame?18:12;
             }
-            if(selection.activeSelf&&Input.GetKeyDown(KeyCode.Escape))
+            if(selection.activeSelf&&!(skin!=null&&skin.Visible)&&Input.GetKeyDown(KeyCode.Escape))
             {
                 if(challengesPanel&&challengesPanel.activeSelf){challengesPanel.SetActive(false);return;}
                 if(menuCurrent==menuDuel){ShowSelection();ShowMenuPage(menuModes);return;}
