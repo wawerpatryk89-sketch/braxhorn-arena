@@ -19,6 +19,8 @@ namespace Braxhorn.Arena
             for(var i=0;i<args.Length-1;i++)if(args[i]=="-arena-ui-preview")previewDirectory=args[i+1];
             if(previewDirectory==null)return;
             Directory.CreateDirectory(previewDirectory);
+            Application.runInBackground=true;QualitySettings.vSyncCount=0;Application.targetFrameRate=30;
+            Debug.Log("ARENA_UI_PREVIEW start "+Screen.width+"x"+Screen.height+" gamma="+(skin&&skin.GammaExact)+" error="+error);
             new GameObject("UI preview").AddComponent<PreviewHost>().StartCoroutine(PreviewRun());
         }
         IEnumerator PreviewShot(string name)
@@ -34,6 +36,7 @@ namespace Braxhorn.Arena
         IEnumerator PreviewRun()
         {
             for(var t=0f;t<40&&(skin==null||!skin.Ready||skin.Current!="title");t+=Time.unscaledDeltaTime)yield return null;
+            Debug.Log("ARENA_UI_PREVIEW ready="+(skin&&skin.Ready)+" screen="+(skin?skin.Current:"-")+" gamma="+(skin&&skin.GammaExact));
             yield return PreviewWait(2);yield return PreviewShot("01-tytul");
             OriginalStart();yield return PreviewWait(2);yield return PreviewShot("02-logowanie");
             if(originalNick){originalNick.text="GRACZ";originalPassword.text="haslo123";}

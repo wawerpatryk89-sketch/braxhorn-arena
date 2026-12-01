@@ -55,8 +55,9 @@ namespace Braxhorn.Arena
             Screen.sleepTimeout=SleepTimeout.NeverSleep;
             font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             BuildUi();LoadProgress();
-            try{mediaCatalog=ArenaMediaCatalog.Load();arenaMedia=gameObject.AddComponent<NativeArenaMedia>();fightAudio=gameObject.AddComponent<NativeFightAudio>();blood=gameObject.AddComponent<NativeBloodEffects>();blood.Initialize(bloodShader);BuildCinematics();ShowSelection();ShowMenuPage(menuTitle);RestoreAccountAtLaunch();StartOriginalInterface();StartPreviewIfRequested();}
-            catch(Exception e){Fail(e.Message);}
+            try{mediaCatalog=ArenaMediaCatalog.Load();arenaMedia=gameObject.AddComponent<NativeArenaMedia>();fightAudio=gameObject.AddComponent<NativeFightAudio>();blood=gameObject.AddComponent<NativeBloodEffects>();blood.Initialize(bloodShader);BuildCinematics();ShowSelection();ShowMenuPage(menuTitle);RestoreAccountAtLaunch();StartOriginalInterface();}
+            catch(Exception e){Debug.LogError("Arena start failed: "+e);Fail(e.Message);}
+            StartPreviewIfRequested();
         }
         static string Display(string id) => id=="BEAR"?"MIŚ":id=="DEMON"?"AZRAK":id.Replace('_',' ');
         static string Base(string id) => id.Split('_')[0];

@@ -17,6 +17,9 @@ namespace Braxhorn.Arena
     {
         public bool Ready { get; private set; }
         public bool Visible => canvas && canvas.enabled;
+        // Składanie w przestrzeni gamma (jak przeglądarka): interfejs rysuje osobna kamera do tekstury bez sRGB,
+        // obrazy oryginału są wczytane bez zamiany na liniowe, a wynik trafia na ekran przez shader Composite.
+        public bool GammaExact => gamma;
         public string Current { get; private set; }
         public JObject Manifest { get; private set; }
         public Vector2 Size { get; private set; }
@@ -27,7 +30,13 @@ namespace Braxhorn.Arena
         readonly Dictionary<string,UnityWebRequest> pending=new Dictionary<string,UnityWebRequest>();
         readonly List<GameObject> hits=new List<GameObject>();
         readonly List<GameObject> extras=new List<GameObject>();
-        Canvas canvas;
+        Canvas canvas,screenCanvas;
+        Camera eye;
+        RenderTexture target;
+        RawImage output;
+        Material videoMaterial;
+        bool gamma;
+        const int UiLayer=5;
         RectTransform viewport,root,layer;
         Image backdrop,fade;
         RawImage picture,incoming,patch,video;
@@ -59,54 +68,80 @@ namespace Braxhorn.Arena
                 request.timeout=20;yield return request.SendWebRequest();
                 if(request.result==UnityWebRequest.Result.Success)indexText=request.downloadHandler.text;
             }
-            if(indexText==null){Debug.LogWarning("Original interface skin missing; native integration menu stays.");canvas.enabled=false;done(false);yield break;}
-            JObject index;try{index=JObject.Parse(indexText);}catch(Exception){canvas.enabled=false;done(false);yield break;}
+            if(indexText==null){Debug.LogWarning("Original interface skin missing; native integration menu stays.");SetVisible(false);done(false);yield break;}
+            JObject index;try{index=JObject.Parse(indexText);}catch(Exception){SetVisible(false);done(false);yield break;}
             var safe=Screen.safeArea;var aspect=safe.width/Mathf.Max(1,safe.height);string best=null;var bestDelta=float.MaxValue;
             foreach(var entry in (JArray)index["viewports"])
             {
                 var parts=((string)entry).Split('x');var a=float.Parse(parts[0],System.Globalization.CultureInfo.InvariantCulture)/float.Parse(parts[1],System.Globalization.CultureInfo.InvariantCulture);
                 if(Mathf.Abs(a-aspect)<bestDelta){bestDelta=Mathf.Abs(a-aspect);best=(string)entry;}
             }
-            if(best==null){canvas.enabled=false;done(false);yield break;}
+            if(best==null){SetVisible(false);done(false);yield break;}
             folder=best;string manifestText=null;
             using(var request=UnityWebRequest.Get(Url(folder+"/manifest.json")))
             {
                 request.timeout=20;yield return request.SendWebRequest();
                 if(request.result==UnityWebRequest.Result.Success)manifestText=request.downloadHandler.text;
             }
-            if(manifestText==null){canvas.enabled=false;done(false);yield break;}
+            if(manifestText==null){SetVisible(false);done(false);yield break;}
             Manifest=JObject.Parse(manifestText);var view=(JArray)Manifest["viewport"];Size=new Vector2((float)view[0],(float)view[1]);
             root.sizeDelta=Size;Ready=true;Fit(true);done(true);
         }
 
         void BuildCanvas()
         {
+            var composite=Resources.Load<Shader>("OriginalInterface/OriginalInterfaceComposite");var film=Resources.Load<Shader>("OriginalInterface/OriginalInterfaceVideo");
+            gamma=composite&&film&&composite.isSupported&&QualitySettings.activeColorSpace==ColorSpace.Linear;
             canvas=new GameObject("Original interface v271",typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster)).GetComponent<Canvas>();
-            canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=40;
+            if(gamma)
+            {
+                canvas.gameObject.layer=UiLayer;
+                eye=new GameObject("Original interface camera").AddComponent<Camera>();
+                eye.clearFlags=CameraClearFlags.SolidColor;eye.backgroundColor=Color.black;eye.cullingMask=1<<UiLayer;eye.orthographic=true;eye.depth=-50;
+                eye.allowHDR=false;eye.allowMSAA=false;eye.useOcclusionCulling=false;eye.transform.position=new Vector3(0,-500,-10);
+                canvas.renderMode=RenderMode.ScreenSpaceCamera;canvas.worldCamera=eye;canvas.planeDistance=1;canvas.vertexColorAlwaysGammaSpace=true;
+                screenCanvas=new GameObject("Original interface on screen",typeof(Canvas)).GetComponent<Canvas>();screenCanvas.renderMode=RenderMode.ScreenSpaceOverlay;screenCanvas.sortingOrder=40;
+                output=NewRaw("Gamma composite",screenCanvas.transform);Stretch(output.rectTransform);output.material=new Material(composite);
+                videoMaterial=new Material(film);EnsureTarget();
+            }
+            else {canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=40;}
             var scaler=canvas.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ConstantPixelSize;scaler.scaleFactor=1;
             backdrop=NewImage("Backdrop",canvas.transform,Color.black);Stretch(backdrop.rectTransform);
             viewport=new GameObject("Original viewport (safe area)",typeof(RectTransform),typeof(RectMask2D)).GetComponent<RectTransform>();viewport.SetParent(canvas.transform,false);
             root=new GameObject("Original page",typeof(RectTransform)).GetComponent<RectTransform>();root.SetParent(viewport,false);
             root.anchorMin=root.anchorMax=root.pivot=new Vector2(.5f,.5f);root.anchoredPosition=Vector2.zero;
-            video=NewRaw("Film",viewport);Stretch(video.rectTransform);video.enabled=false;
+            video=NewRaw("Film",viewport);Stretch(video.rectTransform);video.enabled=false;if(videoMaterial)video.material=videoMaterial;
             picture=NewRaw("Screen",root);Stretch(picture.rectTransform);
             incoming=NewRaw("Next screen state",root);Stretch(incoming.rectTransform);incoming.enabled=false;
             patch=NewRaw("State patch",root);patch.enabled=false;
             layer=new GameObject("Touch and text",typeof(RectTransform)).GetComponent<RectTransform>();layer.SetParent(root,false);Stretch(layer);
             fade=NewImage("Scene fade",canvas.transform,new Color(0,0,0,0));Stretch(fade.rectTransform);fade.raycastTarget=false;
-            canvas.enabled=true;
+            SetVisible(true);
+        }
+        void SetVisible(bool value)
+        {
+            if(canvas)canvas.enabled=value;if(screenCanvas)screenCanvas.enabled=value;if(eye)eye.enabled=value;
+        }
+        void EnsureTarget()
+        {
+            if(!gamma)return;var w=Mathf.Max(8,Screen.width);var h=Mathf.Max(8,Screen.height);
+            if(target&&target.width==w&&target.height==h)return;
+            if(target){eye.targetTexture=null;target.Release();Destroy(target);}
+            target=new RenderTexture(w,h,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear){name="Original interface (gamma)",filterMode=FilterMode.Bilinear,useMipMap=false,antiAliasing=1};
+            target.Create();eye.targetTexture=target;output.texture=target;
         }
         static void Stretch(RectTransform r){r.anchorMin=Vector2.zero;r.anchorMax=Vector2.one;r.offsetMin=r.offsetMax=Vector2.zero;r.pivot=new Vector2(.5f,.5f);}
-        static Image NewImage(string name,Transform parent,Color color){var image=new GameObject(name,typeof(RectTransform),typeof(Image)).GetComponent<Image>();image.transform.SetParent(parent,false);image.color=color;return image;}
-        static RawImage NewRaw(string name,Transform parent){var image=new GameObject(name,typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();image.transform.SetParent(parent,false);image.raycastTarget=false;return image;}
+        static Image NewImage(string name,Transform parent,Color color){var image=new GameObject(name,typeof(RectTransform),typeof(Image)).GetComponent<Image>();image.gameObject.layer=UiLayer;image.transform.SetParent(parent,false);image.color=color;return image;}
+        static RawImage NewRaw(string name,Transform parent){var image=new GameObject(name,typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();image.gameObject.layer=UiLayer;image.transform.SetParent(parent,false);image.raycastTarget=false;return image;}
         public void Place(RectTransform r,JToken rect)
         {
-            r.SetParent(layer,false);r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,1);
+            r.SetParent(layer,false);r.gameObject.layer=UiLayer;r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,1);
             r.anchoredPosition=new Vector2((float)rect[0],-(float)rect[1]);r.sizeDelta=new Vector2((float)rect[2],(float)rect[3]);
         }
 
         void Update()
         {
+            if(Visible)EnsureTarget();
             Fit(false);
             Tick?.Invoke();
         }
@@ -127,11 +162,17 @@ namespace Braxhorn.Arena
         {
             if(textures.TryGetValue(file,out var ready)){done?.Invoke(ready);yield break;}
             if(pending.ContainsKey(file)){while(pending.ContainsKey(file))yield return null;textures.TryGetValue(file,out ready);done?.Invoke(ready);yield break;}
-            var request=UnityWebRequestTexture.GetTexture(Url(folder+"/"+file),true);request.timeout=30;pending[file]=request;
+            var request=UnityWebRequest.Get(Url(folder+"/"+file));request.timeout=30;pending[file]=request;
             yield return request.SendWebRequest();
             pending.Remove(file);
             Texture2D texture=null;
-            if(request.result==UnityWebRequest.Result.Success){texture=DownloadHandlerTexture.GetContent(request);texture.wrapMode=TextureWrapMode.Clamp;texture.filterMode=FilterMode.Bilinear;textures[file]=texture;}
+            if(request.result==UnityWebRequest.Result.Success)
+            {
+                // W trybie gamma tekstura jest "liniowa", czyli bez zamiany kolorów: piksele oryginału trafiają do składania bez zmian.
+                texture=new Texture2D(2,2,TextureFormat.RGBA32,false,gamma);
+                if(texture.LoadImage(request.downloadHandler.data,true)){texture.wrapMode=TextureWrapMode.Clamp;texture.filterMode=FilterMode.Bilinear;textures[file]=texture;}
+                else {Destroy(texture);texture=null;Debug.LogWarning("Original interface image unreadable: "+file);}
+            }
             else Debug.LogWarning("Original interface image unavailable: "+file+" ("+request.error+")");
             request.Dispose();done?.Invoke(texture);
         }
@@ -150,7 +191,7 @@ namespace Braxhorn.Arena
         }
         IEnumerator ShowRoutine(string screen,string file,Action built,bool transition,int token)
         {
-            canvas.enabled=true;backdrop.raycastTarget=true;
+            SetVisible(true);backdrop.raycastTarget=true;
             Texture2D texture=null;
             if(file!=null){yield return Fetch(file,t=>texture=t);if(token!=generation)yield break;}
             var animate=transition&&Current!=screen&&Current!=null;
@@ -212,12 +253,12 @@ namespace Braxhorn.Arena
             image.texture=texture;Destroy(over.gameObject);
         }
         void ClearPatches(){foreach(var p in named.Values)if(p)Destroy(p.gameObject);named.Clear();}
-        public void Hide(){generation++;Current=null;ClearHits();ClearPatches();if(canvas)canvas.enabled=false;video.enabled=false;SetFade(0);}
+        public void Hide(){generation++;Current=null;ClearHits();ClearPatches();SetVisible(false);video.enabled=false;SetFade(0);}
 
         // Film na całym ekranie (object-fit: cover), nad nim tylko przyciski oryginału.
         public void ShowFilm(string screen,Action built)
         {
-            if(!Ready)return;generation++;canvas.enabled=true;Current=screen;ClearHits();ClearPatches();SetFade(0);
+            if(!Ready)return;generation++;SetVisible(true);Current=screen;ClearHits();ClearPatches();SetFade(0);
             picture.enabled=false;incoming.enabled=false;patch.enabled=false;backdrop.enabled=true;video.enabled=false;
             built?.Invoke();
         }
@@ -237,7 +278,7 @@ namespace Braxhorn.Arena
         public OriginalHit Hit(string name,JToken rect,Action click)
         {
             if(rect==null)return null;
-            var obj=new GameObject("Touch: "+name,typeof(RectTransform),typeof(Image),typeof(OriginalHit));
+            var obj=new GameObject("Touch: "+name,typeof(RectTransform),typeof(Image),typeof(OriginalHit));obj.layer=UiLayer;
             var image=obj.GetComponent<Image>();image.color=new Color(1,1,1,0);
             Place((RectTransform)obj.transform,rect);var hit=obj.GetComponent<OriginalHit>();hit.Clicked=click;hit.Units=()=>Units;hits.Add(obj);return hit;
         }
@@ -250,7 +291,7 @@ namespace Braxhorn.Arena
         }
         public Text Label(string name,JToken rect,JToken style,TextAnchor anchor)
         {
-            var obj=new GameObject(name,typeof(RectTransform),typeof(Text));var text=obj.GetComponent<Text>();Place(text.rectTransform,rect);hits.Add(obj);
+            var obj=new GameObject(name,typeof(RectTransform),typeof(Text));obj.layer=UiLayer;var text=obj.GetComponent<Text>();Place(text.rectTransform,rect);hits.Add(obj);
             text.font=font;text.raycastTarget=false;text.alignment=anchor;text.supportRichText=false;text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Overflow;
             text.fontSize=Mathf.RoundToInt(style?["size"]!=null?(float)style["size"]:14);text.color=CssColor((string)style?["color"],Color.white);
             return text;
@@ -258,7 +299,7 @@ namespace Braxhorn.Arena
         public InputField Field(string name,JObject spec)
         {
             var style=spec["style"];var pad=style?["paddingLeft"]!=null?(float)style["paddingLeft"]:10;
-            var obj=new GameObject("Field: "+name,typeof(RectTransform),typeof(Image),typeof(InputField));Place((RectTransform)obj.transform,spec["rect"]);hits.Add(obj);
+            var obj=new GameObject("Field: "+name,typeof(RectTransform),typeof(Image),typeof(InputField));obj.layer=UiLayer;Place((RectTransform)obj.transform,spec["rect"]);hits.Add(obj);
             obj.GetComponent<Image>().color=new Color(1,1,1,0);
             var field=obj.GetComponent<InputField>();
             var value=Label("Value",new JArray(0,0,1,1),style,TextAnchor.MiddleLeft);Inside(value.rectTransform,obj.transform,pad);
@@ -301,7 +342,8 @@ namespace Braxhorn.Arena
         {
             foreach(var r in pending.Values)r.Abort();pending.Clear();
             foreach(var t in textures.Values)if(t)Destroy(t);textures.Clear();
-            if(canvas)Destroy(canvas.gameObject);
+            if(canvas)Destroy(canvas.gameObject);if(screenCanvas)Destroy(screenCanvas.gameObject);if(eye)Destroy(eye.gameObject);
+            if(target){target.Release();Destroy(target);}if(videoMaterial)Destroy(videoMaterial);
         }
     }
 

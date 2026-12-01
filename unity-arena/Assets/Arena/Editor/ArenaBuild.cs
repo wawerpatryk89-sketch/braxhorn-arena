@@ -71,6 +71,8 @@ namespace Braxhorn.Arena.Editor
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone,ScriptingImplementation.Mono2x);
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.resizableWindow = false;
+            PlayerSettings.runInBackground = true; // serwer X w CI nie daje oknu fokusu
+            PlayerSettings.SetStackTraceLogType(LogType.Log,StackTraceLogType.None);
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneLinux64,false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneLinux64,new[] {GraphicsDeviceType.OpenGLCore});
             Directory.CreateDirectory("../build/LinuxPreview");

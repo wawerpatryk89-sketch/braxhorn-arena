@@ -292,7 +292,10 @@ namespace Braxhorn.Arena
 
         void OriginalTick()
         {
-            if(skin==null||!skin.Visible)return;
+            if(skin==null)return;
+            // Gdy widać ekran oryginału, menu integracyjne pod spodem nie może przejmować dotyku.
+            if(canvas){var ray=canvas.GetComponent<GraphicRaycaster>();if(ray&&ray.enabled==skin.Visible)ray.enabled=!skin.Visible;}
+            if(!skin.Visible)return;
             if(skin.Current=="film")skin.SetVideo(cinema&&cinema.Active&&cinemaFrame&&cinemaFrame.enabled?cinemaFrame.texture:null);
             if(skin.Current=="login"&&originalMessage)
             {
