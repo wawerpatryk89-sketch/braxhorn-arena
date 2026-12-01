@@ -31,6 +31,10 @@ namespace Braxhorn.Arena
         MatchPhase hudPhase;
         int hudCount=-1;
         bool hudPhaseKnown,hudWasPaused;
+        int hudStreak;
+        float hudStreakLeft,hudStreakAt=-10;
+        Vector3 hudScoreScale=Vector3.one;
+        Color hudScoreColor=Color.white;
         int hudResult; // 0 = brak, 1 = ekran wyniku oryginału zlecony, 2 = brak grafiki (zostaje poprzedni panel)
         static readonly Dictionary<string,FightButton> OriginalTaps=new Dictionary<string,FightButton>
         {{"evade",FightButton.Evade},{"punch",FightButton.Punch},{"heavy",FightButton.Heavy},{"kick",FightButton.Kick},{"kick2",FightButton.HeavyKick},{"special",FightButton.Combo},{"jump",FightButton.Jump},{"energy",FightButton.Energy}};
@@ -63,18 +67,21 @@ namespace Braxhorn.Arena
         }
         void RestoreCinemaButtons(){foreach(var b in cinemaButtons)if(b)b.transform.localScale=Vector3.one;}
 
-        void OriginalGuide(Action done)
+        // revisit = otwarte z pauzy: przycisk „WRÓĆ DO PAUZY →” zamiast „ROZPOCZNIJ WALKĘ →”.
+        void OriginalGuide(Action done,bool revisit=false)
         {
             var player=FightPlayerPage();var guide=player?["guide"] as JObject;
             if(guide==null||guide.Count==0){skin.Hide();done();return;}
             guideTab=guide["touch"]!=null?"touch":guide.Properties().First().Name;
+            var back=revisit?skin.Page("fight")?["guideBack"]:null;
             skin.Show("guide",(string)guide[guideTab],()=>
             {
                 var hits=player["guideHits"];
                 skin.Hit("DOTYK",hits?["helpTouchTab"]?["rect"],()=>GuideTab(guide,"touch"));
                 skin.Hit("CIOSY",hits?["helpMovesTab"]?["rect"],()=>GuideTab(guide,"moves"));
                 skin.Hit("KLAWIATURA",hits?["helpKeyboardTab"]?["rect"],()=>GuideTab(guide,"keyboard"));
-                skin.Hit("ROZPOCZNIJ WALKĘ",hits?["helpContinue"]?["rect"],()=>{menuAudio?.Cue(true);skin.Hide();done();});
+                if(back!=null){skin.Patch("Wróć do pauzy",back);skin.Hit("Wróć do pauzy",back["hit"],()=>{menuAudio?.Cue(true);skin.Hide();done();});}
+                else skin.Hit("ROZPOCZNIJ WALKĘ",hits?["helpContinue"]?["rect"],()=>{menuAudio?.Cue(true);skin.Hide();done();});
             });
         }
         void GuideTab(JObject guide,string tab)
@@ -114,6 +121,7 @@ namespace Braxhorn.Arena
                 hudRound=HudText("Runda",hud,"round",TextAnchor.MiddleCenter,(float)mid[0],(float)mid[2]);
                 hudClock=HudText("Zegar",hud,"clock",TextAnchor.MiddleCenter,(float)mid[0],(float)mid[2]);
                 hudScore=HudText("Wynik",hud,"score",TextAnchor.MiddleCenter,(float)mid[0],(float)mid[2]);
+                if(hudScore){hudScoreScale=hudScore.rectTransform.localScale;hudScoreColor=hudScore.color;}
                 hudComboStyle=hud["text"]?["combo"];
                 if(hudComboStyle!=null)
                 {
@@ -161,7 +169,7 @@ namespace Braxhorn.Arena
             foreach(var b in hudButtons)buttons.Remove(b);hudButtons.Clear();
             if(stockLeft!=null){left=stockLeft;right=stockRight;block=stockBlock;grab=stockGrab;}
             hudPlayerHp=hudOpponentHp=hudEnergy=null;hudSpecial=null;hudSpecialCharging=null;hudPauseObjects.Clear();hudPaused=false;
-            hudCall=null;hudPhaseKnown=false;hudCount=-1;hudWasPaused=false;
+            hudCall=null;hudPhaseKnown=false;hudCount=-1;hudWasPaused=false;hudStreak=0;hudStreakAt=-10;
         }
         void HudStock(bool hide)
         {
@@ -169,6 +177,7 @@ namespace Braxhorn.Arena
             if(hud)hud.enabled=!hide;if(status)status.enabled=!hide;
             if(controls)controls.transform.localScale=scale;if(pauseControl)pauseControl.transform.localScale=scale;
             if(soundControl)soundControl.transform.localScale=scale;if(pausePanel)pausePanel.transform.localScale=scale;
+            if(replaySkip)replaySkip.transform.localScale=scale;
         }
         void HudPaint()
         {
@@ -182,7 +191,14 @@ namespace Braxhorn.Arena
             HudSet(hudOpponentName,(Display(opponentId)+(spectating?" · CPU 2":" · CPU")).ToUpperInvariant());
             HudSet(hudClock,match.Training?"∞":Math.Ceiling(match.RemainingSeconds).ToString("00"));
             HudSet(hudRound,match.Training?"TRENING":"RUNDA "+match.Round+"/3");
-            HudSet(hudScore,match.PlayerWins+" : "+match.OpponentWins);
+            // seria trafień gracza jak S.combo w oryginale: „TRAFIENIA n” zamiast wyniku, gaśnie po 1,4 s bez trafienia
+            if(hudStreak>0&&!match.Paused){hudStreakLeft-=Time.unscaledDeltaTime;if(hudStreakLeft<=0)hudStreak=0;}
+            HudSet(hudScore,hudStreak>1?"TRAFIENIA "+hudStreak:match.PlayerWins+" : "+match.OpponentWins);
+            if(hudScore)
+            {
+                var pulse=Mathf.Clamp01((Time.unscaledTime-hudStreakAt)/.18f);pulse=1-(1-pulse)*(1-pulse);
+                hudScore.rectTransform.localScale=hudScoreScale*Mathf.Lerp(1.18f,1,pulse);hudScore.color=Color.Lerp(Color.white,hudScoreColor,pulse);
+            }
             var ready=match.Training||player.Energy>=100&&player.ComboUses<2;
             HudSet(hudCombo,match.Training?"COMBO · BEZ LIMITU":player.ComboUses>=2?"COMBO 2/2":(player.Energy>=100?"COMBO GOTOWE":"COMBO "+Math.Floor(player.Energy)+"%")+" · "+player.ComboUses+"/2");
             HudComboPlate();
@@ -192,6 +208,12 @@ namespace Braxhorn.Arena
                 if(hudSpecialCharging)hudSpecialCharging.gameObject.SetActive(!ready);
                 if(hudSpecial.Idle)hudSpecial.Idle.gameObject.SetActive(ready);
             }
+        }
+        // Wywoływane dla każdego zdarzenia meczu: trafienia gracza budują serię.
+        void HudEvent(MatchEvent e)
+        {
+            if(e.Actor!=0||e.Kind!="hit"&&e.Kind!="slam")return;
+            hudStreak++;hudStreakLeft=1.4f;if(hudStreak>1)hudStreakAt=Time.unscaledTime;
         }
         static void HudSet(Text text,string value){if(text&&text.text!=value)text.text=value;}
         void HudComboPlate()
@@ -216,7 +238,7 @@ namespace Braxhorn.Arena
             var audio=skin.Sprite("Dźwięk",fightAudio&&fightAudio.Muted?pause["audioOff"]:pause["audioOn"]);Add(audio);
             var hits=pause["hits"];
             Add(skin.Hit("Wróć do walki",hits["pauseResume"]?["rect"],()=>Pause(false)));
-            Add(skin.Hit("Sterowanie",hits["pauseHelp"]?["rect"],()=>OriginalGuide(()=>{})));
+            Add(skin.Hit("Sterowanie",hits["pauseHelp"]?["rect"],()=>OriginalGuide(()=>{},true)));
             Add(skin.Hit("Dźwięk",hits["pauseAudio"]?["rect"],()=>{ToggleSound();skin.Fill(audio,(string)(fightAudio&&fightAudio.Muted?pause["audioOff"]:pause["audioOn"])["file"]);}));
             Add(skin.Hit("Wybór zawodnika",hits["pauseSelection"]?["rect"],()=>{ShowSelection();ShowMenuPage(menuRoster);}));
             Add(skin.Hit("Wyjdź do menu",hits["pauseExit"]?["rect"],ShowSelection));
@@ -296,6 +318,15 @@ namespace Braxhorn.Arena
             return true;
         }
 
+        void ReplayOverlay(JToken page)
+        {
+            skin.ShowOverlay("replay",()=>
+            {
+                skin.Sprite("Decydujący cios",page["label"]);skin.Sprite("Pomiń",page["skip"]);
+                skin.Hit("Pomiń powtórkę",page["skip"]["box"],FinishReplay);
+            });
+        }
+
         // Co klatkę: kiedy pokazać/schować HUD oryginału i odświeżyć wartości.
         void OriginalFightTick()
         {
@@ -304,6 +335,14 @@ namespace Braxhorn.Arena
             if(hudPreview)inFight=true;
             // po walce: ekran wyniku oryginału zamiast HUD
             if(!resultApplied&&!loading)hudResult=0;
+            // powtórka nokautu: tylko napis „DECYDUJĄCY CIOS” i „POMIŃ →” z oryginału
+            var replayPage=skin.Page("fight")?["replay"];
+            if(inFight&&!hudPreview&&replay.Active&&replayPage!=null)
+            {
+                if(skin.Current!="replay"){HudRelease();ReplayOverlay(replayPage);}
+                HudStock(true);return;
+            }
+            if(skin.Current=="replay"&&!hudPreview)skin.Hide();
             if(inFight&&!hudPreview&&resultApplied&&!replay.Active&&hudResult!=2&&skin.Page("fight")?["result"]!=null)
             {
                 if(hudResult==0){hudResult=OriginalResult()?1:2;if(hudResult==1)HudRelease();}

@@ -151,6 +151,8 @@ for (const [W, H] of VIEWPORTS) {
   await page.goto(BASE + '/', {waitUntil: 'load', timeout: 90000});
   await wait(4500);
 
+  // SKIN_ONLY=fight: tylko etap walki (szybkie sprawdzenie przy pracy nad eksportem; pełna skórka zawsze bez tej zmiennej).
+  if (process.env.SKIN_ONLY !== 'fight') {
   // 1. EKRAN TYTUŁOWY
   manifest.screens.title = {background: await full('title.jpg'), soundOff: await soundPatch('title'), hits: await buttons('body')};
   save();
@@ -335,6 +337,7 @@ for (const [W, H] of VIEWPORTS) {
     manifest.screens.arena = A; save();
   } catch (e) { errors.push('arena: ' + e.message); }
 
+  }
   // 9. WALKA: film zawodnika, ekran sterowania, HUD, przyciski dotykowe, pauza.
   // Prawdziwa walka w oryginale (dla każdego zawodnika gracza, bo sterowanie i poradnik się różnią).
   const isoCss = (sel, hide = []) => QUIET + `html,body{background:transparent!important;background-image:none!important}body *{visibility:hidden!important}${sel},${sel} *{visibility:visible!important}` + hide.map(h => `${h},${h} *{visibility:hidden!important}`).join('');
@@ -386,6 +389,19 @@ for (const [W, H] of VIEWPORTS) {
         }
         for (let i = 0; i < 60 && !(await vis('#helpContinue')); i++) await wait(500);
         await wait(900);
+        // przycisk powrotu, gdy sterowanie otwarto z pauzy („WRÓĆ DO PAUZY →”) - łata w miejscu przycisku startu
+        if (!F.guideBack) {
+          await settle();
+          const r0 = await rect('#helpContinue');
+          const old = await page.$eval('#helpContinue', e => { const t = e.textContent; e.textContent = 'WRÓĆ DO PAUZY →'; return t; });
+          await wait(200);
+          const r1 = await rect('#helpContinue'), pad = 14;
+          const x = Math.max(0, Math.min(r0[0], r1[0]) - pad), y = Math.max(0, Math.min(r0[1], r1[1]) - pad);
+          const clip = {x, y, width: Math.min(W, Math.max(r0[0] + r0[2], r1[0] + r1[2]) + pad) - x, height: Math.min(H, Math.max(r0[1] + r0[3], r1[1] + r1[3]) + pad) - y};
+          await page.screenshot({path: path.join(dir, 'guide-back.jpg'), type: 'jpeg', quality: JPEG, clip});
+          F.guideBack = {file: 'guide-back.jpg', rect: round([clip.x, clip.y, clip.width, clip.height]), hit: r1};
+          await page.$eval('#helpContinue', (e, t) => { e.textContent = t; }, old); await wait(150);
+        }
         // ekran sterowania: trzy zakładki jako pełne obrazy
         for (const [tab, key] of [['#helpTouchTab', 'touch'], ['#helpMovesTab', 'moves'], ['#helpKeyboardTab', 'keyboard']]) {
           if (!(await vis(tab))) continue;
@@ -395,6 +411,11 @@ for (const [W, H] of VIEWPORTS) {
         P.guideHits = await buttons('#fighterHelp');
         await page.$eval('#helpTouchTab', e => e.click()).catch(() => {}); await wait(400);
         await tap('#helpContinue', 4200);
+        // Gra co klatkę nadpisuje stan przycisków i pasków. Na czas zdejmowania wyglądu pętla gry stoi
+        // (wstrzymane requestAnimationFrame), potem rusza dalej od tego samego miejsca.
+        const hold = () => page.evaluate(() => { if (window.__skinRaf) return; window.__skinRaf = window.requestAnimationFrame; window.__skinHeld = []; window.requestAnimationFrame = cb => { window.__skinHeld.push(cb); return 0; }; });
+        const release = () => page.evaluate(() => { if (!window.__skinRaf) return; window.requestAnimationFrame = window.__skinRaf; window.__skinRaf = null; for (const cb of window.__skinHeld.splice(0)) requestAnimationFrame(cb); });
+        await hold(); await wait(120);
         // przyciski dotykowe tego zawodnika: zwykły, wciśnięty, COMBO (ładuje się / gotowe)
         P.controls = [];
         const list = await page.evaluate(() => [...document.querySelectorAll('#controls button')].map((b, i) => { const r = b.getBoundingClientRect(), s = getComputedStyle(b); b.dataset.skin = 'b' + i; return {i, key: b.dataset.tap || b.dataset.hold || '', hold: !!b.dataset.hold, label: (b.innerText || b.getAttribute('aria-label') || '').trim(), shown: r.width > 3 && s.display !== 'none' && s.visibility !== 'hidden'}; }));
@@ -419,16 +440,19 @@ for (const [W, H] of VIEWPORTS) {
           P.controls.push(item);
         }
         F.players[name] = P;
+        if (F.hud) await release();
         if (!F.hud) {
           // HUD: stałe elementy jako warstwa, wartości na żywo rysuje Unity (teksty czcionką oryginału, paski z wycinków)
           const dynamic = ['#playerName', '#opponentName', '#playerPortrait img', '#opponentPortrait img', '#pHp', '#opponentHp', '#energy', '#clock', '#round', '#combo', '#comboCharge', '#state'];
           const hud = {};
-          await page.evaluate(() => { for (const id of ['pHp', 'opponentHp', 'energy']) { const e = document.getElementById(id); e.style.transition = 'none'; e.style.width = '100%'; } });
-          await wait(150);
+          // gra co klatkę ustawia szerokość pasków w stylu elementu - pełny pasek wymusza reguła !important
+          const fullBars = await css('#pHp,#opponentHp,#energy{width:100%!important;transition:none!important}');
+          await wait(200);
           hud.chrome = await cut('#hud', 'fight-hud.png', {pad: 14, hide: dynamic});
           hud.playerHp = await cut('#pHp', 'fight-hp-player.png', {pad: 16});
           hud.opponentHp = await cut('#opponentHp', 'fight-hp-opponent.png', {pad: 16});
           hud.energy = await cut('#energy', 'fight-energy.png', {pad: 10});
+          await uncss(fullBars);
           hud.text = {};
           for (const [key, sel] of [['playerName', '#playerName'], ['opponentName', '#opponentName'], ['round', '#round'], ['clock', '#clock'], ['score', '#combo'], ['combo', '#comboCharge']]) hud.text[key] = await textStyle(sel);
           hud.labels = {player: await rect('#hud .side:not(.right) .labels'), opponent: await rect('#hud .side.right .labels')};
@@ -441,6 +465,7 @@ for (const [W, H] of VIEWPORTS) {
           }
           hud.menu = await cut('#fightMenu', 'fight-menu.png', {pad: 8});
           F.hud = hud;
+          await release(); await wait(250);
           // pauza: karta na przyciemnionym tle + oba napisy przycisku dźwięku
           await page.$eval('#pause', e => e.click()); await wait(900);
           if (await vis('#pauseResume')) {
@@ -508,12 +533,19 @@ for (const [W, H] of VIEWPORTS) {
               await page.evaluate(b => { document.querySelector('#matchEnd').classList.toggle('off', b.off); document.querySelector('#game').classList.toggle('match-over', b.over); }, before);
               F.result = R;
             } catch (e) { errors.push('wynik: ' + e.message.split('\n')[0]); }
+            try {
+              // powtórka nokautu: napis i przycisk POMIŃ nad sceną powtórki
+              const wasOff = await page.evaluate(() => { const k = document.querySelector('#koReplay'), off = k.classList.contains('off'); k.classList.remove('off'); document.querySelector('#koReplayLabel').textContent = 'DECYDUJĄCY CIOS'; return off; });
+              await wait(200);
+              F.replay = {label: await cut('#koReplayLabel', 'fight-replay-label.png', {pad: 8}), skip: await cut('#koReplaySkip', 'fight-replay-skip.png', {pad: 6})};
+              await page.evaluate(off => { document.querySelector('#koReplay').classList.toggle('off', off); }, wasOff);
+            } catch (e) { errors.push('powtórka: ' + e.message.split('\n')[0]); }
             await page.$eval('#pauseResume', e => e.click()); await wait(500);
           }
           F.controlsBox = await rect('#controls');
         }
         manifest.screens.fight = F; save();
-      } catch (e) { errors.push(`walka ${name}: ` + e.message.split('\n')[0]); }
+      } catch (e) { errors.push(`walka ${name}: ` + e.message.split('\n')[0]); await page.evaluate(() => { if (window.__skinRaf) { window.requestAnimationFrame = window.__skinRaf; window.__skinRaf = null; for (const cb of window.__skinHeld.splice(0)) requestAnimationFrame(cb); } }).catch(() => {}); }
     }
   } else errors.push('walka: brak Google Chrome, ekran walki pominięty');
 
