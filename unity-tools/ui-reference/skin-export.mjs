@@ -541,6 +541,12 @@ for (const [W, H] of VIEWPORTS) {
               F.replay = {label: await cut('#koReplayLabel', 'fight-replay-label.png', {pad: 8}), skip: await cut('#koReplaySkip', 'fight-replay-skip.png', {pad: 6})};
               await page.evaluate(off => { document.querySelector('#koReplay').classList.toggle('off', off); }, wasOff);
             } catch (e) { errors.push('powtórka: ' + e.message.split('\n')[0]); }
+            try {
+              // trening: przycisk „ĆWICZENIE” na dole ekranu (w zwykłej walce ukryty)
+              const shown = await css('#trainingSettings{display:block!important}'); await wait(150);
+              F.training = await cut('#trainingSettings', 'fight-training.png', {pad: 6});
+              await uncss(shown);
+            } catch (e) { errors.push('trening: ' + e.message.split('\n')[0]); }
             await page.$eval('#pauseResume', e => e.click()); await wait(500);
           }
           F.controlsBox = await rect('#controls');

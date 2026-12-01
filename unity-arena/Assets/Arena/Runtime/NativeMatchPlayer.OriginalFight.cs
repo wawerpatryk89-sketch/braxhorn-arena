@@ -109,6 +109,8 @@ namespace Braxhorn.Arena
             HudRelease();
             skin.ShowOverlay("hud",()=>
             {
+                // przed walką zwalniamy obrazy menu i ekranu sterowania (po kilkanaście MB każdy)
+                skin.Release(new HashSet<string>());
                 skin.Patch("chrome",hud["chrome"]);
                 hudPlayerHp=skin.Bar("Życie gracza",hud["playerHp"],false);hudOpponentHp=skin.Bar("Życie rywala",hud["opponentHp"],true);hudEnergy=skin.Bar("Energia",hud["energy"],false);
                 var portraits=hud["portraits"];var boxes=hud["portraitBox"];
@@ -133,6 +135,12 @@ namespace Braxhorn.Arena
                 {
                     skin.Sprite("Wróć do zawodników",hud["menu"]);
                     skin.Hit("Wróć do zawodników",hud["menu"]["box"],()=>{menuAudio?.Cue();ShowSelection();ShowMenuPage(menuRoster);});
+                }
+                // trening: „ĆWICZENIE” otwiera wybór ćwiczenia i ataku rywala
+                if(match!=null&&match.Training&&fight["training"]!=null)
+                {
+                    skin.Sprite("Ćwiczenie",fight["training"]);
+                    skin.Hit("Ćwiczenie",fight["training"]["box"],()=>{menuAudio?.Cue();OpenTraining();});
                 }
                 HudControls(FightPlayerPage());
                 HudPaint();
@@ -177,7 +185,7 @@ namespace Braxhorn.Arena
             if(hud)hud.enabled=!hide;if(status)status.enabled=!hide;
             if(controls)controls.transform.localScale=scale;if(pauseControl)pauseControl.transform.localScale=scale;
             if(soundControl)soundControl.transform.localScale=scale;if(pausePanel)pausePanel.transform.localScale=scale;
-            if(replaySkip)replaySkip.transform.localScale=scale;
+            if(replaySkip)replaySkip.transform.localScale=scale;if(trainingOpen)trainingOpen.transform.localScale=scale;
         }
         void HudPaint()
         {

@@ -88,7 +88,6 @@ namespace Braxhorn.Arena
                 if(OriginalResultShow("NYXA","WYGRYWA PRZECIWNIK","0 : 2","BRAX — NYXA",null)){yield return PreviewWait(1.5f);yield return PreviewShot("27-wynik-przegrana");}
                 if(OriginalResultShow(null,"WYRÓWNANA WALKA","1 : 1","BRAX — NYXA",null)){yield return PreviewWait(1.5f);yield return PreviewShot("28-wynik-remis");}
                 if(OriginalResultShow("KROV","MISTRZ TURNIEJU","2 : 0","KROV — DANNY","bracket")){yield return PreviewWait(1.5f);yield return PreviewShot("29-wynik-turniej");}
-                hudPreview=false;
                 // plansze kampanii: turniej przed pierwszą walką i po wygranym ćwierćfinale, arcade po dwóch wygranych
                 if(CampaignBoardReady("tournament"))
                 {
@@ -104,6 +103,7 @@ namespace Braxhorn.Arena
                     CampaignBoard(run);yield return PreviewWait(1.5f);yield return PreviewShot("33-arcade-sciezka");
                     run.Result(Braxhorn.Arena.Domain.BoutOutcome.Loss);CampaignBoard(run);yield return PreviewWait(1.5f);yield return PreviewShot("34-arcade-przegrana");
                 }
+                hudPreview=false;
                 ShowMenuPage(menuArena);yield return PreviewWait(1.5f);
             }
             ArenaBack();yield return PreviewWait(1.5f);

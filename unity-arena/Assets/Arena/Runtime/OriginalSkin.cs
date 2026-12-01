@@ -283,6 +283,8 @@ namespace Braxhorn.Arena
         {
             if(!Ready)return;generation++;SetVisible(true);Current=screen;ClearHits();ClearPatches();ClearPoster();SetFade(0);SetOverlay(true);
             picture.enabled=false;incoming.enabled=false;patch.enabled=false;video.enabled=false;
+            // pełnoekranowy obraz poprzedniego ekranu nie jest już potrzebny (pamięć na czas walki)
+            picture.texture=null;shownFile=null;
             built?.Invoke();
         }
         // Zdejmuje obszary dotyku bieżącego ekranu (np. po zatwierdzeniu areny, gdy trwa wczytywanie walki).
