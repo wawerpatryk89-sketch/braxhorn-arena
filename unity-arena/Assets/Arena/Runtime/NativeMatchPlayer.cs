@@ -55,7 +55,7 @@ namespace Braxhorn.Arena
             Screen.sleepTimeout=SleepTimeout.NeverSleep;
             font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             BuildUi();LoadProgress();
-            try{mediaCatalog=ArenaMediaCatalog.Load();arenaMedia=gameObject.AddComponent<NativeArenaMedia>();fightAudio=gameObject.AddComponent<NativeFightAudio>();blood=gameObject.AddComponent<NativeBloodEffects>();blood.Initialize(bloodShader);BuildCinematics();ShowSelection();ShowMenuPage(menuTitle);RestoreAccountAtLaunch();}
+            try{mediaCatalog=ArenaMediaCatalog.Load();arenaMedia=gameObject.AddComponent<NativeArenaMedia>();fightAudio=gameObject.AddComponent<NativeFightAudio>();blood=gameObject.AddComponent<NativeBloodEffects>();blood.Initialize(bloodShader);BuildCinematics();ShowSelection();ShowMenuPage(menuTitle);RestoreAccountAtLaunch();StartOriginalInterface();StartPreviewIfRequested();}
             catch(Exception e){Fail(e.Message);}
         }
         static string Display(string id) => id=="BEAR"?"MIŚ":id=="DEMON"?"AZRAK":id.Replace('_',' ');
@@ -277,7 +277,7 @@ namespace Braxhorn.Arena
         void Pause(bool value){if(duel!=null){duelUserPaused=value;duelInput?.Clear();duelHost?.DropPending();match?.SetPaused(true);ReleaseControls();RefreshPauseUi();return;}match?.SetPaused(value);arenaMedia?.SetPaused(value||replay.Active);fightAudio?.SetPaused(value);ReleaseControls();RefreshPauseUi();}
         void ReleaseControls(){directionTap.Reset();foreach(var button in buttons)button.Release();match?.ReleaseInputs();}
         void ShowSelection()
-        {StopDuel();ResetReplay();challengeRun=null;pendingChallenge=null;if(challengesPanel)challengesPanel.SetActive(false);if(trainingPanel)trainingPanel.SetActive(false);if(trainingOpen)trainingOpen.SetActive(false);generation++;StopAllCoroutines();CloseMenuOverlays();loading=false;match=null;ClearActors();if(arenaMedia)arenaMedia.Clear();if(fightAudio)fightAudio.Stop();ReleaseControls();selection.SetActive(true);controls.SetActive(false);resultPanel.SetActive(false);hud.text="";RefreshSelection();ShowMenuPage(menuRoster);}
+        {StopDuel();ResetReplay();challengeRun=null;pendingChallenge=null;if(challengesPanel)challengesPanel.SetActive(false);if(trainingPanel)trainingPanel.SetActive(false);if(trainingOpen)trainingOpen.SetActive(false);generation++;StopAllCoroutines();CloseMenuOverlays();loading=false;match=null;ClearActors();if(arenaMedia)arenaMedia.Clear();if(fightAudio)fightAudio.Stop();ReleaseControls();selection.SetActive(true);controls.SetActive(false);resultPanel.SetActive(false);hud.text="";RefreshSelection();ShowMenuPage(OriginalReady?menuModes:menuRoster);}
         void ClearActors(){if(blood){blood.Clear();blood.Visible(true);}bloodRound=0;for(var i=0;i<2;i++){if(actors[i])Destroy(actors[i]);actors[i]=null;poses[i]=null;definitions[i]=null;}}
         void OnApplicationPause(bool pause){applicationPaused=pause;RefreshApplicationState();}
         void OnApplicationFocus(bool focus){applicationFocused=focus;RefreshApplicationState();}

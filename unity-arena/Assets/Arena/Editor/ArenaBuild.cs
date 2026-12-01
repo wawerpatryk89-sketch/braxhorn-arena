@@ -60,6 +60,29 @@ namespace Braxhorn.Arena.Editor
                 throw new BuildFailedException("Native Android review build failed: " + report.summary.result);
         }
 
+        // Podgląd interfejsu w CI: szybki gracz Linux (Mono), bez postaci i bez APK.
+        // Uruchamiany z "-arena-ui-preview <katalog>" zapisuje zrzuty ekranów (NativeMatchPlayer.Preview).
+        public static void LinuxUiPreview()
+        {
+            CreateCombatScene();
+            PlayerSettings.companyName = "Braxhorn";
+            PlayerSettings.productName = "Braxhorn Arena UI Preview";
+            PlayerSettings.colorSpace = ColorSpace.Linear;
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone,ScriptingImplementation.Mono2x);
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            PlayerSettings.resizableWindow = false;
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneLinux64,false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneLinux64,new[] {GraphicsDeviceType.OpenGLCore});
+            Directory.CreateDirectory("../build/LinuxPreview");
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] {CombatScene}, locationPathName = "../build/LinuxPreview/arena-ui-preview.x86_64",
+                target = BuildTarget.StandaloneLinux64, options = BuildOptions.None
+            });
+            if (report.summary.result != BuildResult.Succeeded)
+                throw new BuildFailedException("Linux UI preview build failed: " + report.summary.result);
+        }
+
         [MenuItem("Braxhorn/Migration/Create native combat scene")]
         public static void CreateCombatScene()
         {

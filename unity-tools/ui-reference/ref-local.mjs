@@ -30,7 +30,12 @@ await ctx.route('**/*', async route => {
     return route.fulfill({status: 200, contentType: 'application/json', body: '{}'});
   }
   let f = path.join(MIRROR, (p.endsWith('/') ? p + 'index.html' : p).replace(/[:"<>|*?\r\n]/g, '_'));
-  if (fs.existsSync(f) && fs.statSync(f).isFile()) return route.fulfill({status: 200, contentType: TYPES[path.extname(f)] || 'application/octet-stream', body: fs.readFileSync(f)});
+  if (fs.existsSync(f) && fs.statSync(f).isFile()) {
+    let body = fs.readFileSync(f);
+    // Decyzja właściciela 30.11: bez trybu przygodowego (karta usunięta, reszta bez zmian).
+    if (f.endsWith('index.html') && process.env.NO_ADVENTURE !== '0') body = body.toString('utf8').replace(/<button id="adventureMode"[\s\S]*?<\/button>/, '');
+    return route.fulfill({status: 200, contentType: TYPES[path.extname(f)] || 'application/octet-stream', body});
+  }
   missing.add(p);
   return route.fulfill({status: 404, body: ''});
 });

@@ -20,7 +20,8 @@ namespace Braxhorn.Arena
             var message=Label(layer.transform,"Playback status",new Rect(24,460,976,42),18);message.alignment=TextAnchor.MiddleCenter;
             var retry=Click(layer.transform,"ODTWÓRZ PONOWNIE",new Rect(288,512,278,44),()=>{}).GetComponent<Button>();
             var skip=Click(layer.transform,"POMIŃ",new Rect(824,512,176,44),()=>{}).GetComponent<Button>();
-            Click(layer.transform,"DŹWIĘK",new Rect(32,512,176,44),ToggleSound);
+            var sound=Click(layer.transform,"DŹWIĘK",new Rect(32,512,176,44),ToggleSound);
+            cinemaFrame=frame;cinemaButtons=new[]{skip.gameObject,sound};
             cinema=gameObject.AddComponent<NativeCinematicPlayer>();cinema.Initialize(layer,frame,card.transform.parent.gameObject,card,message,retry,skip);
             menuAudio=gameObject.AddComponent<NativeMenuAudio>();menuAudio.Initialize(mediaCatalog);
         }

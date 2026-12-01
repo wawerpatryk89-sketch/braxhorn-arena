@@ -76,7 +76,7 @@ namespace Braxhorn.Arena
             Click(menuRoster.transform,"▶",new Rect(104,452,62,44),()=>scroll.horizontalNormalizedPosition=Mathf.Clamp01(scroll.horizontalNormalizedPosition+.3f));
             rosterChoice=Label(menuRoster.transform,"Duel",new Rect(186,455,620,40),20);
             outfitChoice=Click(menuRoster.transform,"",new Rect(240,510,410,46),CycleOutfit).GetComponentInChildren<Text>();
-            MenuBack(menuRoster,menuTitle);Click(menuRoster.transform,"ZATWIERDŹ →",new Rect(714,510,278,46),()=>{menuAudio?.Cue(true);ShowMenuPage(menuModes);});
+            Click(menuRoster.transform,"‹ WRÓĆ",new Rect(32,510,170,46),BackFromRoster);Click(menuRoster.transform,"ZATWIERDŹ →",new Rect(714,510,278,46),()=>{menuAudio?.Cue(true);ShowMenuPage(OriginalReady?menuArena:menuModes);});
         }
         void SelectRoster(int index)
         {
@@ -118,7 +118,7 @@ namespace Braxhorn.Arena
             MenuHeading(menuArena,"WYBIERZ ARENĘ");arenaPreview=Picture(menuArena.transform,"Arena poster",new Rect(164,88,696,344));
             arenaChoice=Label(menuArena.transform,"Arena",new Rect(110,446,804,42),23);arenaChoice.alignment=TextAnchor.MiddleCenter;
             Click(menuArena.transform,"◀",new Rect(32,226,88,70),()=>ChangeArena(-1));Click(menuArena.transform,"▶",new Rect(904,226,88,70),()=>ChangeArena(1));
-            MenuBack(menuArena,menuSetup);Click(menuArena.transform,"LOSUJ",new Rect(240,510,190,46),()=>ChangeArena(random.Next(1,100)));Click(menuArena.transform,"ROZPOCZNIJ",new Rect(674,510,318,46),()=>{menuAudio?.Cue(true);BeginSession();});
+            Click(menuArena.transform,"‹ WRÓĆ",new Rect(32,510,170,46),()=>ShowMenuPage(OriginalReady&&Modes[modeIndex]!="survival"?menuRoster:menuSetup));Click(menuArena.transform,"LOSUJ",new Rect(240,510,190,46),()=>ChangeArena(random.Next(1,100)));Click(menuArena.transform,"ROZPOCZNIJ",new Rect(674,510,318,46),()=>{menuAudio?.Cue(true);BeginSession();});
         }
         void ChangeArena(int offset)
         {
@@ -203,6 +203,7 @@ namespace Braxhorn.Arena
         void ShowMenuPage(GameObject page)
         {
             if(!page||accountBusy)return;
+            if(OriginalRedirect(page))return;skin?.Hide();
             if((menuCurrent==menuTournaments||menuCurrent==menuTournamentForm)&&page!=menuTournaments&&page!=menuTournamentForm)txGeneration++;
             if((menuCurrent==menuAccount||menuCurrent==menuAccountSettings)&&page!=menuCurrent)ClearAccountSecrets();foreach(var p in menuPages)p.SetActive(p==page);menuCurrent=page;
             if(EventSystem.current)EventSystem.current.SetSelectedGameObject(null);
@@ -262,6 +263,8 @@ namespace Braxhorn.Arena
                 if(challengesPanel&&challengesPanel.activeSelf){challengesPanel.SetActive(false);return;}
                 if(menuCurrent==menuDuel){ShowSelection();ShowMenuPage(menuModes);return;}
                 if(menuCurrent==menuTitle)return;
+                if(OriginalReady&&menuCurrent==menuRoster){BackFromRoster();return;}
+                if(OriginalReady&&menuCurrent==menuArena&&Modes[modeIndex]!="survival"){ShowMenuPage(menuRoster);return;}
                 if(txBusy&&(menuCurrent==menuTournaments||menuCurrent==menuTournamentForm))return;
                 var destination=menuCurrent==menuRoster?menuTitle:menuCurrent==menuModes?menuRoster:menuCurrent==menuArena?menuSetup:menuCurrent==menuRecords?menuHub:menuCurrent==menuLeaderboard?menuRecords:menuCurrent==menuAccountSettings?menuAccount:menuCurrent==menuOwnerPrice?menuShop:menuCurrent==menuTournamentForm?menuTournaments:menuCurrent==menuTournaments?menuDuel:menuModes;
                 ShowMenuPage(destination);

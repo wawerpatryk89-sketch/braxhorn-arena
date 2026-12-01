@@ -1,0 +1,303 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.Networking;
+using UnityEngine.UI;
+
+namespace Braxhorn.Arena
+{
+    // Interfejs 1:1 z oryginalnej gry v271 (decyzja właściciela 1.12.2026).
+    // Każdy stan ekranu to obraz złożony przez przeglądarkę z oryginału (unity-tools/ui-reference/skin-export.mjs),
+    // więc wygląda piksel w piksel jak gra właściciela. Unity dokłada tylko obszary dotyku, pola tekstowe i przejścia.
+    // Współrzędne w manifeście są w pikselach CSS widoku oryginału (np. 915×412), początek w lewym górnym rogu.
+    public sealed class OriginalSkin : MonoBehaviour
+    {
+        public bool Ready { get; private set; }
+        public bool Visible => canvas && canvas.enabled;
+        public string Current { get; private set; }
+        public JObject Manifest { get; private set; }
+        public Vector2 Size { get; private set; }
+        public float Units => root ? root.localScale.x : 1;
+        public event Action Tick;
+
+        readonly Dictionary<string,Texture2D> textures=new Dictionary<string,Texture2D>();
+        readonly Dictionary<string,UnityWebRequest> pending=new Dictionary<string,UnityWebRequest>();
+        readonly List<GameObject> hits=new List<GameObject>();
+        readonly List<GameObject> extras=new List<GameObject>();
+        Canvas canvas;
+        RectTransform viewport,root,layer;
+        Image backdrop,fade;
+        RawImage picture,incoming,patch,video;
+        string folder,shownFile;
+        Font font;
+        Rect lastSafe;
+        Vector2 lastScreen;
+        int generation;
+
+        public static string Url(string relative)
+        {
+            if(string.IsNullOrEmpty(relative)||relative.Contains(".."))throw new ArgumentException("Invalid skin file");
+            var rootPath=Application.streamingAssetsPath;
+            return rootPath.Contains("://")?rootPath+"/UiSkin/"+relative:new Uri(System.IO.Path.Combine(rootPath,"UiSkin",relative)).AbsoluteUri;
+        }
+
+        public void Initialize(Font fallback,Action<bool> done)
+        {
+            font=Resources.Load<Font>("UiSkinFonts/ui-0");if(!font)font=fallback;
+            BuildCanvas();
+            StartCoroutine(LoadManifest(done));
+        }
+
+        IEnumerator LoadManifest(Action<bool> done)
+        {
+            string indexText=null;
+            using(var request=UnityWebRequest.Get(Url("index.json")))
+            {
+                request.timeout=20;yield return request.SendWebRequest();
+                if(request.result==UnityWebRequest.Result.Success)indexText=request.downloadHandler.text;
+            }
+            if(indexText==null){Debug.LogWarning("Original interface skin missing; native integration menu stays.");canvas.enabled=false;done(false);yield break;}
+            JObject index;try{index=JObject.Parse(indexText);}catch(Exception){canvas.enabled=false;done(false);yield break;}
+            var safe=Screen.safeArea;var aspect=safe.width/Mathf.Max(1,safe.height);string best=null;var bestDelta=float.MaxValue;
+            foreach(var entry in (JArray)index["viewports"])
+            {
+                var parts=((string)entry).Split('x');var a=float.Parse(parts[0],System.Globalization.CultureInfo.InvariantCulture)/float.Parse(parts[1],System.Globalization.CultureInfo.InvariantCulture);
+                if(Mathf.Abs(a-aspect)<bestDelta){bestDelta=Mathf.Abs(a-aspect);best=(string)entry;}
+            }
+            if(best==null){canvas.enabled=false;done(false);yield break;}
+            folder=best;string manifestText=null;
+            using(var request=UnityWebRequest.Get(Url(folder+"/manifest.json")))
+            {
+                request.timeout=20;yield return request.SendWebRequest();
+                if(request.result==UnityWebRequest.Result.Success)manifestText=request.downloadHandler.text;
+            }
+            if(manifestText==null){canvas.enabled=false;done(false);yield break;}
+            Manifest=JObject.Parse(manifestText);var view=(JArray)Manifest["viewport"];Size=new Vector2((float)view[0],(float)view[1]);
+            root.sizeDelta=Size;Ready=true;Fit(true);done(true);
+        }
+
+        void BuildCanvas()
+        {
+            canvas=new GameObject("Original interface v271",typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster)).GetComponent<Canvas>();
+            canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=40;
+            var scaler=canvas.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ConstantPixelSize;scaler.scaleFactor=1;
+            backdrop=NewImage("Backdrop",canvas.transform,Color.black);Stretch(backdrop.rectTransform);
+            viewport=new GameObject("Original viewport (safe area)",typeof(RectTransform),typeof(RectMask2D)).GetComponent<RectTransform>();viewport.SetParent(canvas.transform,false);
+            root=new GameObject("Original page",typeof(RectTransform)).GetComponent<RectTransform>();root.SetParent(viewport,false);
+            root.anchorMin=root.anchorMax=root.pivot=new Vector2(.5f,.5f);root.anchoredPosition=Vector2.zero;
+            video=NewRaw("Film",viewport);Stretch(video.rectTransform);video.enabled=false;
+            picture=NewRaw("Screen",root);Stretch(picture.rectTransform);
+            incoming=NewRaw("Next screen state",root);Stretch(incoming.rectTransform);incoming.enabled=false;
+            patch=NewRaw("State patch",root);patch.enabled=false;
+            layer=new GameObject("Touch and text",typeof(RectTransform)).GetComponent<RectTransform>();layer.SetParent(root,false);Stretch(layer);
+            fade=NewImage("Scene fade",canvas.transform,new Color(0,0,0,0));Stretch(fade.rectTransform);fade.raycastTarget=false;
+            canvas.enabled=true;
+        }
+        static void Stretch(RectTransform r){r.anchorMin=Vector2.zero;r.anchorMax=Vector2.one;r.offsetMin=r.offsetMax=Vector2.zero;r.pivot=new Vector2(.5f,.5f);}
+        static Image NewImage(string name,Transform parent,Color color){var image=new GameObject(name,typeof(RectTransform),typeof(Image)).GetComponent<Image>();image.transform.SetParent(parent,false);image.color=color;return image;}
+        static RawImage NewRaw(string name,Transform parent){var image=new GameObject(name,typeof(RectTransform),typeof(RawImage)).GetComponent<RawImage>();image.transform.SetParent(parent,false);image.raycastTarget=false;return image;}
+        public void Place(RectTransform r,JToken rect)
+        {
+            r.SetParent(layer,false);r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,1);
+            r.anchoredPosition=new Vector2((float)rect[0],-(float)rect[1]);r.sizeDelta=new Vector2((float)rect[2],(float)rect[3]);
+        }
+
+        void Update()
+        {
+            Fit(false);
+            Tick?.Invoke();
+        }
+        void Fit(bool force)
+        {
+            if(!Ready)return;
+            var screen=new Vector2(Screen.width,Screen.height);var safe=Screen.safeArea;
+            if(!force&&safe==lastSafe&&screen==lastScreen)return;lastSafe=safe;lastScreen=screen;
+            viewport.anchorMin=new Vector2(safe.xMin/screen.x,safe.yMin/screen.y);viewport.anchorMax=new Vector2(safe.xMax/screen.x,safe.yMax/screen.y);viewport.offsetMin=viewport.offsetMax=Vector2.zero;
+            // Jak w przeglądarce: strona wypełnia cały widok (object-fit: cover dla obrazu ekranu).
+            var scale=Mathf.Max(safe.width/Size.x,safe.height/Size.y);root.localScale=new Vector3(scale,scale,1);
+            if(video.enabled&&video.texture)CoverVideo();
+        }
+
+        // ---------- obrazy ----------
+        public void Preload(IEnumerable<string> files){foreach(var f in files)if(!string.IsNullOrEmpty(f))StartCoroutine(Fetch(f,null));}
+        IEnumerator Fetch(string file,Action<Texture2D> done)
+        {
+            if(textures.TryGetValue(file,out var ready)){done?.Invoke(ready);yield break;}
+            if(pending.ContainsKey(file)){while(pending.ContainsKey(file))yield return null;textures.TryGetValue(file,out ready);done?.Invoke(ready);yield break;}
+            var request=UnityWebRequestTexture.GetTexture(Url(folder+"/"+file),true);request.timeout=30;pending[file]=request;
+            yield return request.SendWebRequest();
+            pending.Remove(file);
+            Texture2D texture=null;
+            if(request.result==UnityWebRequest.Result.Success){texture=DownloadHandlerTexture.GetContent(request);texture.wrapMode=TextureWrapMode.Clamp;texture.filterMode=FilterMode.Bilinear;textures[file]=texture;}
+            else Debug.LogWarning("Original interface image unavailable: "+file+" ("+request.error+")");
+            request.Dispose();done?.Invoke(texture);
+        }
+        public void Release(ICollection<string> keep)
+        {
+            var drop=new List<string>();foreach(var k in textures.Keys)if(!keep.Contains(k)&&k!=shownFile)drop.Add(k);
+            foreach(var k in drop){Destroy(textures[k]);textures.Remove(k);}
+        }
+
+        // ---------- ekrany ----------
+        public JObject Page(string name)=>Manifest?["screens"]?[name] as JObject;
+        public void Show(string screen,string file,Action built,bool transition=true)
+        {
+            if(!Ready)return;var token=++generation;
+            StartCoroutine(ShowRoutine(screen,file,built,transition,token));
+        }
+        IEnumerator ShowRoutine(string screen,string file,Action built,bool transition,int token)
+        {
+            canvas.enabled=true;backdrop.raycastTarget=true;
+            Texture2D texture=null;
+            if(file!=null){yield return Fetch(file,t=>texture=t);if(token!=generation)yield break;}
+            var animate=transition&&Current!=screen&&Current!=null;
+            if(animate){yield return Fade(1,.24f,token);if(token!=generation)yield break;}
+            Current=screen;ClearHits();patch.enabled=false;incoming.enabled=false;video.enabled=false;
+            picture.texture=texture;picture.enabled=texture;picture.color=Color.white;shownFile=file;backdrop.enabled=true;
+            built?.Invoke();
+            if(animate){yield return null;yield return null;yield return Fade(0,.24f,token);}else SetFade(0);
+        }
+        // Stan tego samego ekranu (np. karuzela, wybór poziomu): płynne przenikanie jak transition .32s w oryginale.
+        public void SetState(string file,float seconds)
+        {
+            if(!Ready||file==shownFile)return;var token=generation;
+            StartCoroutine(StateRoutine(file,seconds,token));
+        }
+        IEnumerator StateRoutine(string file,float seconds,int token)
+        {
+            Texture2D texture=null;yield return Fetch(file,t=>texture=t);
+            if(token!=generation||!texture)yield break;
+            shownFile=file;
+            if(seconds<=0||!picture.texture){picture.texture=texture;picture.enabled=true;yield break;}
+            incoming.texture=texture;incoming.enabled=true;incoming.color=new Color(1,1,1,0);incoming.transform.SetSiblingIndex(picture.transform.GetSiblingIndex()+1);
+            for(var t=0f;t<seconds;t+=Time.unscaledDeltaTime)
+            {
+                if(token!=generation)yield break;
+                var k=t/seconds;k=k*k*(3-2*k);incoming.color=new Color(1,1,1,k);yield return null;
+            }
+            if(token!=generation)yield break;
+            picture.texture=texture;incoming.enabled=false;
+        }
+        public void SetPatch(JToken item)
+        {
+            if(item==null||item.Type==JTokenType.Null){patch.enabled=false;return;}
+            var file=(string)item["file"];var token=generation;
+            StartCoroutine(Fetch(file,t=>{if(token!=generation||!t)return;patch.texture=t;patch.enabled=true;var r=patch.rectTransform;r.SetParent(root,false);r.SetSiblingIndex(layer.GetSiblingIndex());r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,1);var rect=item["rect"];r.anchoredPosition=new Vector2((float)rect[0],-(float)rect[1]);r.sizeDelta=new Vector2((float)rect[2],(float)rect[3]);}));
+        }
+        public void Hide(){generation++;Current=null;ClearHits();if(canvas)canvas.enabled=false;video.enabled=false;SetFade(0);}
+
+        // Film na całym ekranie (object-fit: cover), nad nim tylko przyciski oryginału.
+        public void ShowFilm(string screen,Action built)
+        {
+            if(!Ready)return;generation++;canvas.enabled=true;Current=screen;ClearHits();SetFade(0);
+            picture.enabled=false;incoming.enabled=false;patch.enabled=false;backdrop.enabled=true;video.enabled=false;
+            built?.Invoke();
+        }
+        public void SetVideo(Texture texture)
+        {
+            if(!texture){video.enabled=false;return;}
+            video.texture=texture;video.enabled=true;CoverVideo();
+        }
+        void CoverVideo()
+        {
+            var box=viewport.rect.size;var t=video.texture;if(!t||box.x<=0||box.y<=0)return;
+            var target=box.x/box.y;var aspect=(float)t.width/t.height;
+            var w=Mathf.Min(1,target/aspect);var h=Mathf.Min(1,aspect/target);video.uvRect=new Rect((1-w)/2,(1-h)/2,w,h);
+        }
+
+        // ---------- dotyk i tekst ----------
+        public OriginalHit Hit(string name,JToken rect,Action click)
+        {
+            if(rect==null)return null;
+            var obj=new GameObject("Touch: "+name,typeof(RectTransform),typeof(Image),typeof(OriginalHit));
+            var image=obj.GetComponent<Image>();image.color=new Color(1,1,1,0);
+            Place((RectTransform)obj.transform,rect);var hit=obj.GetComponent<OriginalHit>();hit.Clicked=click;hit.Units=()=>Units;hits.Add(obj);return hit;
+        }
+        public GameObject Overlay(string name,JToken item)
+        {
+            if(item==null)return null;
+            var raw=NewRaw(name,layer);Place(raw.rectTransform,item["rect"]);hits.Add(raw.gameObject);raw.enabled=false;var token=generation;
+            StartCoroutine(Fetch((string)item["file"],t=>{if(token==generation&&raw&&t){raw.texture=t;raw.enabled=true;}}));
+            return raw.gameObject;
+        }
+        public Text Label(string name,JToken rect,JToken style,TextAnchor anchor)
+        {
+            var obj=new GameObject(name,typeof(RectTransform),typeof(Text));var text=obj.GetComponent<Text>();Place(text.rectTransform,rect);hits.Add(obj);
+            text.font=font;text.raycastTarget=false;text.alignment=anchor;text.supportRichText=false;text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Overflow;
+            text.fontSize=Mathf.RoundToInt(style?["size"]!=null?(float)style["size"]:14);text.color=CssColor((string)style?["color"],Color.white);
+            return text;
+        }
+        public InputField Field(string name,JObject spec)
+        {
+            var style=spec["style"];var pad=style?["paddingLeft"]!=null?(float)style["paddingLeft"]:10;
+            var obj=new GameObject("Field: "+name,typeof(RectTransform),typeof(Image),typeof(InputField));Place((RectTransform)obj.transform,spec["rect"]);hits.Add(obj);
+            obj.GetComponent<Image>().color=new Color(1,1,1,0);
+            var field=obj.GetComponent<InputField>();
+            var value=Label("Value",new JArray(0,0,1,1),style,TextAnchor.MiddleLeft);Inside(value.rectTransform,obj.transform,pad);
+            var hint=Label("Placeholder",new JArray(0,0,1,1),spec["placeholderStyle"],TextAnchor.MiddleLeft);Inside(hint.rectTransform,obj.transform,pad);hint.text=(string)spec["placeholder"];
+            field.textComponent=value;field.placeholder=hint;field.lineType=InputField.LineType.SingleLine;
+            field.characterLimit=spec["maxLength"]!=null&&(int)spec["maxLength"]>0?(int)spec["maxLength"]:64;
+            field.contentType=(bool?)spec["password"]==true?InputField.ContentType.Password:InputField.ContentType.Standard;
+            field.caretColor=value.color;field.selectionColor=new Color(.55f,.85f,.3f,.35f);
+            return field;
+        }
+        // Pole tekstowe leży nad ramką z obrazu oryginału; tekst zaczyna się za ikoną (jak padding w CSS).
+        void Inside(RectTransform r,Transform parent,float pad)
+        {
+            r.SetParent(parent,false);r.anchorMin=Vector2.zero;r.anchorMax=Vector2.one;r.pivot=new Vector2(.5f,.5f);
+            r.offsetMin=new Vector2(pad+32,0);r.offsetMax=new Vector2(-pad,0);
+        }
+        void ClearHits(){foreach(var h in hits)if(h)Destroy(h);hits.Clear();}
+        public static Color CssColor(string css,Color fallback)
+        {
+            if(string.IsNullOrEmpty(css))return fallback;
+            var open=css.IndexOf('(');var close=css.IndexOf(')');if(open<0||close<open)return fallback;
+            var parts=css.Substring(open+1,close-open-1).Split(',');if(parts.Length<3)return fallback;
+            var inv=System.Globalization.CultureInfo.InvariantCulture;
+            float P(int i)=>float.Parse(parts[i].Trim(),inv);
+            return new Color(P(0)/255f,P(1)/255f,P(2)/255f,parts.Length>3?P(3):1);
+        }
+
+        // ---------- przejścia (jak #sceneFade w oryginale: 240 ms do czerni i z powrotem) ----------
+        IEnumerator Fade(float target,float seconds,int token)
+        {
+            var start=fade.color.a;fade.raycastTarget=true;
+            for(var t=0f;t<seconds;t+=Time.unscaledDeltaTime){if(token!=generation)yield break;SetFade(Mathf.Lerp(start,target,t/seconds));yield return null;}
+            SetFade(target);
+        }
+        void SetFade(float a){if(!fade)return;fade.color=new Color(0,0,0,a);fade.raycastTarget=a>.01f;}
+        public void After(float seconds,Action action){var token=generation;StartCoroutine(Delay(seconds,action,token));}
+        IEnumerator Delay(float seconds,Action action,int token){var left=seconds;while(left>0){if(token!=generation)yield break;left-=Time.unscaledDeltaTime;yield return null;}if(token==generation)action();}
+
+        void OnDestroy()
+        {
+            foreach(var r in pending.Values)r.Abort();pending.Clear();
+            foreach(var t in textures.Values)if(t)Destroy(t);textures.Clear();
+            if(canvas)Destroy(canvas.gameObject);
+        }
+    }
+
+    // Obszar dotyku z oryginału: stuknięcie = klik, przesunięcie palcem > próg (w pikselach CSS) = gest.
+    public sealed class OriginalHit : MonoBehaviour,IPointerClickHandler,IBeginDragHandler,IDragHandler,IEndDragHandler
+    {
+        public Action Clicked;
+        public Action<int> Swiped;
+        public float SwipeCss=35;
+        public Func<float> Units;
+        Vector2 start;
+        public void OnPointerClick(PointerEventData e){if(!e.dragging)Clicked?.Invoke();}
+        public void OnBeginDrag(PointerEventData e){start=e.pressPosition;if(Swiped==null)PassDrag(e,ExecuteEvents.beginDragHandler);}
+        public void OnDrag(PointerEventData e){if(Swiped==null)PassDrag(e,ExecuteEvents.dragHandler);}
+        public void OnEndDrag(PointerEventData e)
+        {
+            if(Swiped==null){PassDrag(e,ExecuteEvents.endDragHandler);return;}
+            var d=(e.position-start)/Mathf.Max(.01f,Units?.Invoke()??1);
+            if(Mathf.Abs(d.x)>SwipeCss&&Mathf.Abs(d.x)>Mathf.Abs(d.y))Swiped(d.x<0?1:-1);
+        }
+        void PassDrag<T>(PointerEventData e,ExecuteEvents.EventFunction<T> f) where T:IEventSystemHandler
+        {var parent=transform.parent;if(parent)ExecuteEvents.ExecuteHierarchy(parent.gameObject,e,f);}
+    }
+}
