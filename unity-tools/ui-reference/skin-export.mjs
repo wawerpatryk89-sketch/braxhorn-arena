@@ -760,7 +760,8 @@ for (const [W, H] of VIEWPORTS) {
     // teksty rekordów mierzone na stałej treści (Unity wpisuje własne wartości tą samą czcionką)
     await page.evaluate(() => { const set = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; }; set('survivalBest', '—'); set('survivalBestNote', 'Brak połączenia. Spróbuj ponownie.'); set('uiOwnSurvival', '—'); set('uiOwnSurvivalNote', 'Brak połączenia.'); });
     for (const level of ['survival-easy', 'survival-normal', 'survival-hard']) {
-      await page.$eval('#' + level, e => e.click()); await wait(650);
+      // po zmianie poziomu oryginał pobiera ranking i sam wpisuje teksty - czekamy, aż skończy, i dopiero ustawiamy stałą treść
+      await page.$eval('#' + level, e => e.click()); await wait(2600);
       await page.evaluate(() => { const set = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; }; set('survivalBest', '—'); set('survivalBestNote', 'Brak połączenia. Spróbuj ponownie.'); set('uiOwnSurvival', '—'); set('uiOwnSurvivalNote', 'Brak połączenia.'); });
       await wait(150);
       U.states[level] = await full(`survival-${level}.jpg`, live);
