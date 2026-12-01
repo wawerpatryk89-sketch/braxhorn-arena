@@ -134,7 +134,7 @@ for (const id of modes) {
           font: s.fontFamily.split(',')[0] + ' ' + s.fontSize + ' ' + s.fontWeight + (s.fontStyle === 'italic' ? ' italic' : ''), color: s.color, bg: s.backgroundColor, bgi: s.backgroundImage.slice(0, 160), border: s.borderTopWidth + ' ' + s.borderTopColor, radius: s.borderRadius, opacity: s.opacity, transform: s.transform === 'none' ? '' : s.transform, clip: s.clipPath === 'none' ? '' : s.clipPath.slice(0, 120)});
         for (const c of e.children) walk(c, d + 1);
       };
-      for (const sel of ['#hud', '#controls', '#pause', '#pausePanel', '#game > canvas', '#fightLoadError', '#victoryCinema']) { const e = document.querySelector(sel); if (e) walk(e, 0); }
+      for (const sel of ['#hud', '#controls', '#pause', '#pausePanel', '#fighterHelp', '#featurePanel', '#fightLoadError', '#victoryCinema', '#filmLayer', '#fighterFilm']) { const e = document.querySelector(sel); if (e) walk(e, 0); }
       return out;
     });
     fs.writeFileSync(path.join(SHOTS, name + '.tree.json'), JSON.stringify(tree));
@@ -152,7 +152,24 @@ for (const id of modes) {
     const box = await page.evaluate(() => { const r = document.querySelector('#arenaConfirm').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
     await page.mouse.move(box[0], box[1]); await page.mouse.down(); await page.waitForTimeout(350); await shot(page, 'walka-arena-przytrzymanie'); await page.waitForTimeout(600); await page.mouse.up();
     log.push('walcz przytrzymane');
-    for (let i = 0; i < 16; i++) { await page.waitForTimeout(2500); await shot(page, 'walka-t' + String((i + 1) * 2.5).padStart(4, '0')); if (i % 3 === 0) await dump('walka-t' + String((i + 1) * 2.5).padStart(4, '0')); }
+    // film zawodnika -> ekran sterowania (zakładki) -> ROZPOCZNIJ WALKĘ -> walka
+    const byText = re => page.evaluateHandle(src => [...document.querySelectorAll('button')].find(b => { const r = b.getBoundingClientRect(), st = getComputedStyle(b); return r.width > 3 && st.visibility !== 'hidden' && st.display !== 'none' && new RegExp(src, 'i').test((b.innerText || '').trim()); }) || null, re.source);
+    const clickText = async (re, ms = 1500) => { const h = await byText(re); const el = h.asElement(); if (!el) return false; await el.click({timeout: 4000}).catch(() => el.evaluate(e => e.click())); await page.waitForTimeout(ms); return true; };
+    await page.waitForTimeout(2500); await shot(page, 'walka-film-zawodnika'); await dump('walka-film-zawodnika');
+    let started = false;
+    for (let i = 0; i < 40 && !started; i++) {
+      await page.waitForTimeout(1500);
+      if ((await byText(/ROZPOCZNIJ WALK/)).asElement()) {
+        await shot(page, 'walka-sterowanie-dotyk'); await dump('walka-sterowanie-dotyk');
+        fs.writeFileSync(path.join(SHOTS, 'walka-sterowanie.html'), await page.content());
+        if (await clickText(/^CIOSY$/)) { await shot(page, 'walka-sterowanie-ciosy'); await dump('walka-sterowanie-ciosy'); }
+        if (await clickText(/^KLAWIATURA$/)) { await shot(page, 'walka-sterowanie-klawiatura'); }
+        await clickText(/^DOTYK$/);
+        started = await clickText(/ROZPOCZNIJ WALK/, 800); log.push('rozpocznij walke ' + started);
+      }
+    }
+    for (let i = 0; i < 24; i++) { await page.waitForTimeout(i < 6 ? 700 : 2500); const name = 'walka-k' + String(i + 1).padStart(2, '0'); await shot(page, name); if (i % 2 === 0) await dump(name); }
+    fs.writeFileSync(path.join(SHOTS, 'walka.html'), await page.content());
     await dump('walka-koniec');
     if (await tap(page, '#pause', 2000)) { await shot(page, 'walka-pauza'); await dump('walka-pauza'); await tap(page, '#pauseResume', 1500); }
     await page.waitForTimeout(3000); await shot(page, 'walka-po-pauzie');
