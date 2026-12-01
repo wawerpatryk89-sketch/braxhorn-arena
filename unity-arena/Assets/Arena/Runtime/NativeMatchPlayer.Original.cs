@@ -91,10 +91,41 @@ namespace Braxhorn.Arena
                 originalMessage=skin.Label("Komunikat",page["error"]["rect"],page["error"]["style"],TextAnchor.MiddleCenter);originalMessage.text="";
                 skin.Hit("Zaloguj się",hits["accountSubmit"]?["rect"],OriginalSignIn);
                 skin.Hit("Graj jako gość",hits["accountGuest"]?["rect"],()=>{menuAudio?.Cue(true);OriginalFilm();});
-                skin.Hit("Załóż konto",hits["accountRegisterTab"]?["rect"],()=>{OpenAccount();AccountMode(true);});
+                skin.Hit("Załóż konto",hits["accountRegisterTab"]?["rect"],()=>{menuAudio?.Cue();OriginalRegister();});
                 skin.Hit("Dźwięk",hits["menuSound"]?["rect"],()=>OriginalSound(page));
                 SoundPatch(page);
             });
+        }
+        // 2b. Okno „Załóż konto” z oryginału: nick, hasło, powtórzenie, awatar męski / żeński.
+        InputField registerNick,registerPassword,registerRepeat;
+        void OriginalRegister()
+        {
+            var page=skin.Page("login")?["register"] as JObject;
+            if(page==null||page["states"]==null){OpenAccount();AccountMode(true);return;}
+            LeaveIntegrationPages();
+            string State()=>(string)(page["states"][femaleAvatar?"female":"male"]??page["states"]["male"]);
+            skin.Show("register",State(),()=>
+            {
+                var hits=page["hits"];var inputs=(JObject)page["inputs"];
+                registerNick=skin.Field("Nick",(JObject)inputs["accountRegisterNick"]);
+                registerPassword=skin.Field("Hasło",(JObject)inputs["accountRegisterPassword"]);
+                registerRepeat=skin.Field("Powtórz hasło",(JObject)inputs["accountRegisterRepeat"]);
+                registerRepeat.onSubmit.AddListener(_=>OriginalSignUp());
+                originalMessage=page["error"]!=null?skin.Label("Komunikat",page["error"]["rect"],page["error"]["style"],TextAnchor.MiddleCenter):null;
+                if(originalMessage)originalMessage.text="";originalError="";
+                skin.Hit("Zamknij",hits?["accountRegisterClose"]?["rect"],()=>{menuAudio?.Cue();OriginalLogin();});
+                skin.Hit("Męski",hits?["accountAvatarMale"]?["rect"],()=>{if(accountBusy)return;femaleAvatar=false;menuAudio?.Cue();skin.SetState(State(),.15f);});
+                skin.Hit("Żeński",hits?["accountAvatarFemale"]?["rect"],()=>{if(accountBusy)return;femaleAvatar=true;menuAudio?.Cue();skin.SetState(State(),.15f);});
+                skin.Hit("Załóż konto",hits?["accountRegisterSubmit"]?["rect"],OriginalSignUp);
+            },false);
+        }
+        void OriginalSignUp()
+        {
+            if(accountBusy||registerNick==null)return;
+            AccountMode(true);accountName.SetTextWithoutNotify(registerNick.text);accountPassword.SetTextWithoutNotify(registerPassword.text);accountRepeat.SetTextWithoutNotify(registerRepeat.text);
+            originalError="";originalLoginPending=true;SubmitAccount();
+            if(!accountBusy){originalLoginPending=false;originalError=accountMessage.text;}
+            else{registerPassword.SetTextWithoutNotify("");registerRepeat.SetTextWithoutNotify("");}
         }
         void OriginalSignIn()
         {
@@ -225,6 +256,7 @@ namespace Braxhorn.Arena
                 case "hub":OriginalModes();break;
                 case "survival":OriginalHub();break;
                 case "login":OriginalTitle();break;
+                case "register":OriginalLogin();break;
                 case "modes":OriginalTitle();break;
                 case "film":cinema.Skip();break;
                 case "roster":if(rosterSide=="opponent"&&!RosterAutomatic)RosterRole("player");else BackFromRoster();break;
@@ -430,7 +462,7 @@ namespace Braxhorn.Arena
             if(skin.Current=="film"||skin.Current=="fightFilm")skin.SetVideo(cinema&&cinema.Active&&cinemaFrame&&cinemaFrame.enabled?cinemaFrame.texture:null);
             if(skin.Current=="arena")skin.SetVideo(arenaLoop&&arenaLoop.isPlaying&&arenaLoop.frame>0&&arenaLoop.texture?arenaLoop.texture:null);
             else if(arenaLoop&&skin.Current!=null)StopArenaLoop();
-            if(skin.Current=="login"&&originalMessage)
+            if((skin.Current=="login"||skin.Current=="register")&&originalMessage)
             {
                 if(originalLoginPending&&!accountBusy){originalLoginPending=false;if(online?.Authenticated==true){originalError="";OriginalFilm();}else originalError=accountMessage.text;}
                 originalMessage.text=accountBusy?accountMessage.text:originalError;

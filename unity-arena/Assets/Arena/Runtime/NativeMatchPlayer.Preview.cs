@@ -112,6 +112,7 @@ namespace Braxhorn.Arena
                     SurvivalBoard();yield return PreviewWait(1.5f);yield return PreviewShot("36-survival-plansza");
                     survival=null;
                 }
+                if(skin.Page("login")?["register"]!=null){OriginalRegister();yield return PreviewWait(1.5f);registerNick.text="Patryk";yield return PreviewWait(.5f);yield return PreviewShot("40-zaloz-konto");femaleAvatar=true;OriginalRegister();yield return PreviewWait(1.2f);yield return PreviewShot("41-zaloz-konto-awatar-zenski");femaleAvatar=false;}
                 if(skin.Page("hub")!=null){OriginalHub();yield return PreviewWait(1.5f);yield return PreviewShot("37-wyzwania-i-rekordy");}
                 if(skin.Page("survival")!=null){OriginalSurvival();yield return PreviewWait(1.5f);yield return PreviewShot("38-survival-ustawienia");difficulty=2;skin.SetState(SurvivalState(skin.Page("survival")),0);yield return PreviewWait(1f);yield return PreviewShot("39-survival-trudny");difficulty=1;modeIndex=0;}
                 hudPreview=false;

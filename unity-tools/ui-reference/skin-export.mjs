@@ -153,7 +153,7 @@ for (const [W, H] of VIEWPORTS) {
 
   // SKIN_ONLY=fight: tylko etap walki (szybkie sprawdzenie przy pracy nad eksportem; pełna skórka zawsze bez tej zmiennej).
   const ONLY = process.env.SKIN_ONLY || '';
-  if (!ONLY) {
+  if (!ONLY || ONLY === 'login') {
   // 1. EKRAN TYTUŁOWY
   manifest.screens.title = {background: await full('title.jpg'), soundOff: await soundPatch('title'), hits: await buttons('body')};
   save();
@@ -175,9 +175,38 @@ for (const [W, H] of VIEWPORTS) {
     s.error = {rect: await rect('#accountNote') || await rect('#accountError'), style: await style('#accountError')};
     s.soundOff = await soundPatch('login');
     s.hits = await buttons('body');
+    // 2b. ZAŁÓŻ KONTO: okno rejestracji (nick, hasło, powtórzenie, awatar męski/żeński)
+    try {
+      await tap('#accountRegisterTab', 1500);
+      if (await vis('#accountRegisterNick')) {
+        const g = {states: {}, inputs: {}};
+        g.message = await page.evaluate(() => { const e = [...document.querySelectorAll('#accountRegister [role=alert], #accountRegister [role=status], #accountRegister [id*=Error], #accountRegister [id*=Status], #accountRegister output')][0]; if (!e) return null; e.dataset.skinError = '1'; return {id: e.id, text: e.textContent}; });
+        const hide = g.message ? ['#accountRegister [data-skin-error]'] : [];
+        for (const [key, sel] of [['female', '#accountAvatarFemale'], ['male', '#accountAvatarMale']]) { await page.$eval(sel, e => e.click()); await wait(450); g.states[key] = await full(`register-${key}.jpg`, hide); }
+        for (const i of ['#accountRegisterNick', '#accountRegisterPassword', '#accountRegisterRepeat']) {
+          g.inputs[i.slice(1)] = {rect: await rect(i), style: await style(i), placeholder: await page.$eval(i, e => e.placeholder), placeholderStyle: await style(i, '::placeholder'), password: await page.$eval(i, e => e.type === 'password'), maxLength: await page.$eval(i, e => e.maxLength)};
+          const id = await css(`${i}::placeholder{color:transparent!important}`);
+          g.inputs[i.slice(1)].filled = await patch(i, `register-${i.slice(1)}-filled.jpg`, 0);
+          await uncss(id);
+        }
+        if (g.message) {
+          // komunikat mierzony na przykładowej treści (pusty element nie ma wysokości)
+          await page.$eval('#accountRegister [data-skin-error]', e => { e.dataset.skinOld = e.textContent; e.textContent = 'Hasła muszą być takie same.'; e.hidden = false; }); await wait(200);
+          g.error = {rect: await rect('#accountRegister [data-skin-error]'), style: await style('#accountRegister [data-skin-error]')};
+          g.errorShifts = await rect('#accountRegisterForm button[type=submit], #accountRegisterSubmit');
+          await page.$eval('#accountRegister [data-skin-error]', e => { e.textContent = e.dataset.skinOld; }); await wait(150);
+        }
+        g.submit = await rect('#accountRegisterForm button[type=submit], #accountRegisterSubmit');
+        g.hits = await buttons('#accountRegister');
+        s.register = g;
+        await tap('#accountRegisterClose', 900);
+      }
+    } catch (e) { errors.push('rejestracja: ' + e.message.split('\n')[0]); }
     manifest.screens.login = s; save();
   }
 
+  }
+  if (!ONLY) {
   // 3. FILM STARTOWY i 4. PRAWA AUTORSKIE
   await tap('#accountGuest', 1800);
   {
