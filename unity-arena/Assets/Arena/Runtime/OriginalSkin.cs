@@ -390,6 +390,8 @@ namespace Braxhorn.Arena
             var size=style?["size"]!=null?(float)style["size"]:14;text.fontSize=Mathf.Max(1,Mathf.RoundToInt(size));text.color=TextColor(CssColor((string)style?["color"],Color.white));
             // Rozmiar CSS bywa ułamkowy (np. 39,345 px): całkowity rozmiar czcionki + skala obiektu.
             if(Mathf.Abs(size-text.fontSize)>.01f){var k=size/text.fontSize;text.rectTransform.localScale=new Vector3(k,k,1);text.rectTransform.sizeDelta/=k;}
+            // Kursywa: czcionki oryginału nie mają kroju pochyłego, przeglądarka pochyla litery o 1/4 (tak samo tutaj).
+            if(style?["italic"]!=null&&style["italic"].Type==JTokenType.Boolean&&(bool)style["italic"])obj.AddComponent<OriginalShear>();
             var spacing=style?["letterSpacing"]!=null&&style["letterSpacing"].Type!=JTokenType.String?(float)style["letterSpacing"]:0;
             if(Mathf.Abs(spacing)>.001f)obj.AddComponent<OriginalLetterSpacing>().Spacing=spacing*text.fontSize/size;
             var shadow=(string)style?["shadow"];
@@ -414,6 +416,12 @@ namespace Braxhorn.Arena
             return best?best:font;
         }
         // Element z oryginału wycięty z przezroczystym tłem, w dowolnym rodzicu (np. przyciski walki).
+        // Ten sam wycinek przesunięty o (dx,dy) jednostek CSS - części planszy składane w innym miejscu niż zdjęte.
+        public RawImage SpriteAt(string name,JToken item,float dx,float dy)
+        {
+            var raw=Sprite(name,item);var k=Manifest?["scale"]!=null?(float)Manifest["scale"]:3f;var at=raw.rectTransform.anchoredPosition;
+            raw.rectTransform.anchoredPosition=new Vector2(Mathf.Round((at.x+dx)*k)/k,Mathf.Round((at.y-dy)*k)/k);return raw;
+        }
         public RawImage Sprite(string name,JToken item)
         {
             var raw=NewRaw(name,layer);Place(raw.rectTransform,item["rect"]);hits.Add(raw.gameObject);raw.enabled=false;Fill(raw,(string)item["file"]);return raw;
@@ -535,6 +543,27 @@ namespace Braxhorn.Arena
     }
 
     // Odstęp między literami jak letter-spacing w CSS (uGUI Text go nie ma).
+    // Pochylenie tekstu jak syntetyczna kursywa przeglądarki: x += 0,25 * wysokość nad linią pisma.
+    public sealed class OriginalShear : BaseMeshEffect
+    {
+        public float Shear=.25f;
+        public override void ModifyMesh(VertexHelper helper)
+        {
+            if(!IsActive()||helper.currentVertCount==0)return;
+            var text=GetComponent<Text>();if(!text||!text.font)return;
+            var lines=text.cachedTextGenerator.lines;var unit=1f/text.pixelsPerUnit;
+            var ascent=text.font.fontSize>0?text.font.ascent*(float)text.fontSize/text.font.fontSize:text.fontSize*.8f;
+            var vertex=new UIVertex();
+            for(var i=0;i<helper.currentVertCount;i++)
+            {
+                helper.PopulateUIVertex(ref vertex,i);
+                var character=i/4;var line=0;
+                for(var l=lines.Count-1;l>=0;l--)if(lines[l].startCharIdx<=character){line=l;break;}
+                var baseline=(lines.Count>0?lines[line].topY*unit:0)-ascent;
+                vertex.position+=new Vector3(Shear*(vertex.position.y-baseline),0,0);helper.SetUIVertex(vertex,i);
+            }
+        }
+    }
     public sealed class OriginalLetterSpacing : BaseMeshEffect
     {
         public float Spacing;

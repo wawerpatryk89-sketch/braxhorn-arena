@@ -312,7 +312,13 @@ namespace Braxhorn.Arena
                 if(style!=null){var text=skin.Label("Zawodnicy",style["rect"],style,TextAnchor.MiddleLeft);text.horizontalOverflow=HorizontalWrapMode.Overflow;text.text=names;}
                 if(next!=null&&page["rematch"]?[next]!=null)skin.Sprite("Dalej",page["rematch"][next]);
                 var hits=page["hits"];
-                skin.Hit("Rewanż",hits?["rematch"]?["rect"],()=>{if(loading)return;menuAudio?.Cue(true);skin.Freeze();ContinueSession();});
+                skin.Hit("Rewanż",hits?["rematch"]?["rect"],()=>
+                {
+                    if(loading)return;menuAudio?.Cue(true);
+                    // w arcade i turnieju „DALEJ → / DRABINKA →” otwiera planszę kampanii (jak campaignBoard w oryginale)
+                    if(campaign!=null&&CampaignBoardReady(campaign.Mode)){CampaignBoard(campaign);return;}
+                    skin.Freeze();ContinueSession();
+                });
                 skin.Hit("Wybór zawodnika",hits?["returnSelection"]?["rect"],()=>{if(loading)return;menuAudio?.Cue();ShowSelection();ShowMenuPage(menuRoster);});
             },false);
             return true;
@@ -345,10 +351,11 @@ namespace Braxhorn.Arena
             if(skin.Current=="replay"&&!hudPreview)skin.Hide();
             if(inFight&&!hudPreview&&resultApplied&&!replay.Active&&hudResult!=2&&skin.Page("fight")?["result"]!=null)
             {
-                if(hudResult==0){hudResult=OriginalResult()?1:2;if(hudResult==1)HudRelease();}
+                // także ponownie po filmie zwycięstwa, który na swój czas chowa interfejs
+                if(hudResult==0||hudResult==1&&!skin.Visible){hudResult=OriginalResult()?1:2;if(hudResult==1)HudRelease();}
                 if(hudResult==1){HudStock(true);return;}
             }
-            if(skin.Current=="result"){if(loading)return;if(!inFight){skin.Hide();HudStock(false);return;}}
+            if(skin.Current=="result"&&!hudPreview){if(loading)return;if(!inFight){skin.Hide();HudStock(false);return;}}
             if(inFight&&!skin.Visible)OriginalHud();
             else if(!inFight&&skin.Current=="hud"){skin.Hide();HudRelease();}
             var shown=skin.Current=="hud";

@@ -152,7 +152,8 @@ for (const [W, H] of VIEWPORTS) {
   await wait(4500);
 
   // SKIN_ONLY=fight: tylko etap walki (szybkie sprawdzenie przy pracy nad eksportem; pełna skórka zawsze bez tej zmiennej).
-  if (process.env.SKIN_ONLY !== 'fight') {
+  const ONLY = process.env.SKIN_ONLY || '';
+  if (!ONLY) {
   // 1. EKRAN TYTUŁOWY
   manifest.screens.title = {background: await full('title.jpg'), soundOff: await soundPatch('title'), hits: await buttons('body')};
   save();
@@ -373,7 +374,7 @@ for (const [W, H] of VIEWPORTS) {
     const c = await rect('#arenaConfirm');
     await page.mouse.move(c[0] + c[2] / 2, c[1] + c[3] / 2); await page.mouse.down(); await wait(900); await page.mouse.up();
   }
-  if (chrome) {
+  if (chrome && (!ONLY || ONLY === 'fight')) {
     const F = {players: {}, opponent: {}};
     for (const player of FIGHT_PLAYERS) {
       const name = FIGHTERS[player];
@@ -547,7 +548,131 @@ for (const [W, H] of VIEWPORTS) {
         manifest.screens.fight = F; save();
       } catch (e) { errors.push(`walka ${name}: ` + e.message.split('\n')[0]); await page.evaluate(() => { if (window.__skinRaf) { window.requestAnimationFrame = window.__skinRaf; window.__skinRaf = null; for (const cb of window.__skinHeld.splice(0)) requestAnimationFrame(cb); } }).catch(() => {}); }
     }
-  } else errors.push('walka: brak Google Chrome, ekran walki pominięty');
+  } else if (!chrome) errors.push('walka: brak Google Chrome, ekran walki pominięty');
+
+  // 10. ARCADE i TURNIEJ: ekran zawodników z jedną zakładką oraz plansza kampanii
+  // (ścieżka siedmiu rywali w arcade, drabinka w turnieju). Plansza zależy od losowania, więc Unity
+  // składa ją z części zdjętych z oryginału: tło, wiersze zawodników, znaczniki, karty, pary „X VS Y”.
+  if (!ONLY || ONLY === 'campaign') try {
+    await page.goto(BASE + '/', {waitUntil: 'load', timeout: 90000}); await wait(4500);
+    await tap('#go', 3000); await tap('#accountGuest', 1800);
+    if (await vis('#startFilmSkip')) await tap('#startFilmSkip', 1500);
+    for (let i = 0; i < 40 && !(await vis('#modePlay')); i++) await wait(500);
+    await wait(1000);
+    for (let i = 0; i < 20 && (await focused()) !== 'tournamentMode'; i++) await tap('#modeFollowing', 450);
+    await tap('#modePlay', 2200); await tap('#setupNext', 3500); await settle();
+    const C = {names: FIGHTERS, rosterTabs: []};
+    for (let p = 0; p < 8; p++) {
+      await page.evaluate(i => { const r = window.BRAX_ROSTER; r.setRole('player'); r.choose(i); }, p); await wait(380);
+      C.rosterTabs[p] = await patch('.roster-role', `roster-tabs-auto-${p}.png`, 2);
+    }
+    await page.evaluate(() => window.BRAX_ROSTER.choose(0)); await wait(400);
+    await page.click('#rosterCarousel .rc-focused');
+    for (let i = 0; i < 40 && !(await vis('#campaignStart')); i++) await wait(500);
+    if (!(await vis('#campaignStart'))) throw new Error('brak planszy turnieju');
+    await wait(1500); await settle();
+    const ALL = [...FIGHTERS, 'BOSS'];
+    const loaded = () => page.evaluate(() => Promise.all([...document.querySelectorAll('#campaignScreen img')].map(i => i.complete ? 0 : new Promise(d => { i.onload = i.onerror = d; setTimeout(d, 4000); })))).then(() => wait(140));
+
+    // ----- TURNIEJ -----
+    const T = {rows: {}, pending: {}};
+    const draw = (rounds, player, current) => page.evaluate(([rounds, player, current]) => {
+      const run = {mode: 'tournament', player, rounds, finished: false};
+      run.current = current ? rounds[current[0]][current[1]] : null;
+      document.querySelector('#campaignBracket').innerHTML = window.BRAX_CHAMPIONSHIP.tournamentView(run);
+      const box = document.querySelector('#campaignBracket svg g > g > rect[rx="8"]').parentNode, k = [...box.children];
+      const row = document.createElementNS('http://www.w3.org/2000/svg', 'g'); row.id = 'skinRow'; box.insertBefore(row, k[2]); for (const e of k.slice(2, 5)) row.appendChild(e);
+      k[5].id = 'skinMark'; k[0].id = 'skinBox';
+    }, [rounds, player, current]);
+    const quarter = (a, b, winner) => [[{a, b, winner: winner || null}, {a: 'VEXA', b: 'KROV', winner: null}, {a: 'NINA', b: 'DANNY', winner: null}, {a: 'BEAR', b: 'DEMON', winner: null}]];
+    // wszystkie portrety drabinki w pamięci przeglądarki, zanim zaczną się zrzuty
+    for (const pair of [['BRAX', 'NYXA'], ['BOSS', 'BRAX']]) { await draw(quarter(pair[0], pair[1]), '', null); await wait(400); }
+    await page.evaluate(() => Promise.all([...new Set([...document.querySelectorAll('#campaignBracket image')].map(i => i.getAttribute('href')))].concat(['brax', 'nyxa', 'vexa', 'krov', 'nina', 'danny', 'bear', 'demon', 'boss'].map(n => `/assets/portraits/${n}.webp`)).map(src => new Promise(d => { const i = new Image(); i.onload = i.onerror = d; i.src = src; setTimeout(d, 6000); }))));
+    await draw(quarter('BRAX', 'NYXA'), '', null); await wait(900);
+    T.hrefs = await page.evaluate(() => [...document.querySelectorAll('#campaignBracket image')].length);
+    // tło: pusta drabinka (ramki, linie, nagłówki), bez zawodników i bez tekstu stanu
+    await page.evaluate(() => {
+      for (const g of document.querySelectorAll('#campaignBracket svg g > g')) { const box = g.querySelector(':scope > rect[rx="8"]'); if (!box) continue; for (const e of [...g.children]) if (e !== box && !(e.tagName === 'path' && e.getAttribute('stroke') === '#7c917066')) e.remove(); }
+      document.querySelector('#campaignStatus').textContent = 'RUNDA 1 · BRAX VS DANNY';
+    });
+    await wait(250);
+    T.background = await full('campaign-tournament.jpg', ['#campaignStatus']);
+    T.status = await textStyle('#campaignStatus');
+    T.tree = await rect('#campaignBracket svg');
+    T.hits = await buttons('#campaignScreen');
+    // wiersz zawodnika w czterech stanach (zwykły, przegrany, gracz, gracz po przegranej) - w miejscu pierwszego wiersza
+    for (const n of ALL) {
+      const other = n === 'NYXA' ? 'BRAX' : 'NYXA', v = {};
+      await draw(quarter(n, other), '', null); await wait(160); v.normal = await cut('#skinRow', `campaign-row-${n}.png`, {pad: 2});
+      await draw(quarter(n, other, other), '', null); await wait(160); v.lost = await cut('#skinRow', `campaign-row-${n}-lost.png`, {pad: 2});
+      if (n !== 'BOSS') {
+        await draw(quarter(n, other), n, null); await wait(160); v.player = await cut('#skinRow', `campaign-row-${n}-you.png`, {pad: 2});
+        await draw(quarter(n, other, other), n, null); await wait(160); v.playerLost = await cut('#skinRow', `campaign-row-${n}-you-lost.png`, {pad: 2});
+      }
+      T.rows[n] = v;
+    }
+    await draw(quarter('BRAX', 'NYXA'), 'BRAX', null); await wait(160); T.you = await cut('#skinMark', 'campaign-mark-you.png', {pad: 2});
+    await draw(quarter('BRAX', 'NYXA', 'BRAX'), '', null); await wait(160); T.won = await cut('#skinMark', 'campaign-mark-won.png', {pad: 2});
+    await draw(quarter('BRAX', 'NYXA'), '', [0, 0]); await page.evaluate(() => document.querySelector('#skinBox').setAttribute('fill', 'none')); await wait(160);
+    T.active = await cut('#skinBox', 'campaign-active.png', {pad: 3});
+    // „Zwycięzca QF n” / „Zwycięzca SF n” - puste miejsca dalszych rund
+    await draw(quarter('BRAX', 'NYXA'), '', null);
+    const pending = await page.evaluate(() => { const out = []; const groups = [...document.querySelectorAll('#campaignBracket svg g > g')].filter(g => g.querySelector(':scope > rect[rx="8"]')); groups.slice(4).forEach((g, bi) => { const k = [...g.children].filter(e => e.id !== 'skinRow'); for (let row = 0; row < 2; row++) { const part = k.slice(2 + row * 4, 5 + row * 4); if (part.length < 3 || part[0].tagName !== 'circle') continue; const w = document.createElementNS('http://www.w3.org/2000/svg', 'g'); w.id = `skinPending${bi}${row}`; g.insertBefore(w, part[0]); for (const e of part) w.appendChild(e); out.push([bi < 2 ? 1 : 2, bi < 2 ? bi : 0, row, w.id]); } }); return out; });
+    await wait(160);
+    for (const [r, i, k, id] of pending) T.pending[`${r}-${i}-${k}`] = await cut('#' + id, `campaign-pending-${r}-${i}-${k}.png`, {pad: 2});
+    // przycisk startu po zakończeniu turnieju
+    await page.evaluate(() => { document.querySelector('#campaignStart').textContent = 'ZAGRAJ OD NOWA'; }); await wait(500);
+    T.again = await patch('#campaignStart', 'campaign-tournament-again.png', 12);
+    await page.evaluate(() => { document.querySelector('#campaignStart').textContent = 'WALCZ →'; }); await wait(400);
+    C.tournament = T; manifest.screens.campaign = C; save();
+
+    // ----- ARCADE ----- (ta sama plansza w układzie ścieżki; budowana tak jak campaignBoard() w oryginale)
+    const A = {cards: {}, numbers: {}, versus: {}};
+    const board = state => page.evaluate(c => {
+      const $ = s => document.querySelector(s), name = id => window.BRAX_FIGHTER_NAME?.(id) ?? id;
+      const P = n => n ? '<img src="/assets/portraits/' + n.toLowerCase() + '.webp" alt="' + name(n) + '" draggable="false">' : '<div class="campaign-unknown">?</div>';
+      const opponent = c.rival === undefined ? c.opponents[c.index] : c.rival;
+      $('#campaignTitle').textContent = 'ARCADE';
+      $('#campaignMatchup').innerHTML = '<span class="matchup-fighter"><i class="mini-portrait">' + P(c.player) + '</i><b>' + name(c.player) + '</b></span><em>VS</em><span class="matchup-fighter"><i class="mini-portrait">' + P(opponent) + '</i><b>' + name(opponent || 'KONIEC') + '</b></span>';
+      $('#campaignStatus').textContent = 'WALKA 3 / 7 · BRAX VS KROV';
+      $('#campaignScreen').classList.remove('tournament-layout'); const b = $('#campaignBracket'); b.textContent = ''; b.classList.add('arcade-path');
+      for (const [i, n] of c.opponents.entries()) { const card = document.createElement('div'), done = i < c.index, current = i === c.index; card.className = 'campaign-fighter' + (done ? ' completed' : current ? ' current' : ''); card.innerHTML = '<div class="campaign-portrait">' + P(n) + '</div><b class="campaign-number">' + String(i + 1).padStart(2, '0') + '</b><div class="campaign-fighter-caption"><small>' + (done ? '✓ POKONANY' : current ? (c.eliminated ? '✕ PRZEGRANA' : 'NASTĘPNA WALKA') : 'PRZED TOBĄ') + '</small><strong>' + name(n) + '</strong></div>'; b.appendChild(card); }
+      $('#campaignNote').textContent = 'Pokonaj siedmiu różnych przeciwników.'; $('#campaignStart').textContent = 'WALCZ →';
+    }, state);
+    const seven = first => [first, ...FIGHTERS.filter(n => n !== first)].slice(0, 7);
+    await board({player: 'BRAX', opponents: seven('NYXA'), index: -1}); await wait(900); await loaded(); await settle();
+    A.background = await full('campaign-arcade.jpg', ['.campaign-fighter', '#campaignStatus', '#campaignMatchup']);
+    A.status = await textStyle('#campaignStatus');
+    A.hits = await buttons('#campaignScreen');
+    A.slots = await page.evaluate(() => [...document.querySelectorAll('#campaignBracket .campaign-fighter')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(v => Math.round(v * 100) / 100); }));
+    const first = '#campaignBracket .campaign-fighter:nth-child(1)';
+    for (const n of FIGHTERS) {
+      const v = {};
+      for (const [key, index, eliminated] of [['upcoming', -1, false], ['current', 0, false], ['lost', 0, true], ['done', 1, false]]) {
+        await board({player: n === 'BRAX' ? 'NYXA' : 'BRAX', opponents: seven(n), index, eliminated}); await loaded();
+        v[key] = await cut(first, `campaign-card-${n}-${key}.png`, {pad: 3, hide: [first + ' .campaign-number']});
+      }
+      A.cards[n] = v;
+    }
+    for (const [key, index] of [['upcoming', -1], ['done', 7]]) {
+      await board({player: 'BRAX', opponents: seven('NYXA'), index}); await loaded(); A.numbers[key] = [];
+      for (let i = 0; i < 7; i++) A.numbers[key][i] = await cut(`#campaignBracket .campaign-fighter:nth-child(${i + 1}) .campaign-number`, `campaign-number-${key}-${i + 1}.png`, {pad: 6});
+    }
+    A.numbers.current = [];
+    for (let i = 0; i < 7; i++) { await board({player: 'BRAX', opponents: seven('NYXA'), index: i}); await loaded(); A.numbers.current[i] = await cut(`#campaignBracket .campaign-fighter:nth-child(${i + 1}) .campaign-number`, `campaign-number-current-${i + 1}.png`, {pad: 6}); }
+    // nagłówek „X VS Y”: każda para, zwycięzca („X VS X”) i koniec po przegranej („X VS KONIEC”)
+    for (const p of FIGHTERS) {
+      A.versus[p] = {};
+      for (const o of [...FIGHTERS.filter(n => n !== p), p, '']) {
+        await board({player: p, opponents: seven(p === 'NYXA' ? 'BRAX' : 'NYXA'), index: -1, rival: o || null}); await loaded();
+        A.versus[p][o || 'END'] = await cut('#campaignMatchup', `campaign-vs-${p}-${o || 'end'}.png`, {pad: 3});
+      }
+    }
+    await board({player: 'BRAX', opponents: seven('NYXA'), index: -1});
+    await page.evaluate(() => { document.querySelector('#campaignStart').textContent = 'ZAGRAJ OD NOWA'; }); await wait(500);
+    A.again = await patch('#campaignStart', 'campaign-arcade-again.png', 12);
+    C.arcade = A; manifest.screens.campaign = C; save();
+  } catch (e) { errors.push('kampania: ' + e.message.split('\n')[0]); }
 
   manifest.errors = errors.slice(0, 20);
   save();

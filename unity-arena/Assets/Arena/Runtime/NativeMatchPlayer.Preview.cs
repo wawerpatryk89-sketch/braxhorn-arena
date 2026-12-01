@@ -83,10 +83,27 @@ namespace Braxhorn.Arena
                 OriginalGuide(()=>{},true);yield return PreviewWait(1.2f);yield return PreviewShot("25a-sterowanie-z-pauzy");
                 var replayPreview=skin.Page("fight")?["replay"];
                 if(replayPreview!=null){hudPreview=true;ReplayOverlay(replayPreview);yield return PreviewWait(.8f);yield return PreviewShot("25b-powtorka-nokautu");skin.Hide();hudPreview=false;yield return PreviewWait(.2f);}
+                hudPreview=true;
                 if(OriginalResultShow("BRAX","WYGRYWASZ","2 : 1","BRAX — NYXA",null)){yield return PreviewWait(1.5f);yield return PreviewShot("26-wynik-wygrana");}
                 if(OriginalResultShow("NYXA","WYGRYWA PRZECIWNIK","0 : 2","BRAX — NYXA",null)){yield return PreviewWait(1.5f);yield return PreviewShot("27-wynik-przegrana");}
                 if(OriginalResultShow(null,"WYRÓWNANA WALKA","1 : 1","BRAX — NYXA",null)){yield return PreviewWait(1.5f);yield return PreviewShot("28-wynik-remis");}
                 if(OriginalResultShow("KROV","MISTRZ TURNIEJU","2 : 0","KROV — DANNY","bracket")){yield return PreviewWait(1.5f);yield return PreviewShot("29-wynik-turniej");}
+                hudPreview=false;
+                // plansze kampanii: turniej przed pierwszą walką i po wygranym ćwierćfinale, arcade po dwóch wygranych
+                if(CampaignBoardReady("tournament"))
+                {
+                    var seed=new System.Random(7);var run=new Braxhorn.Arena.Domain.CampaignRun("tournament","BRAX",Roster,seed.NextDouble);run.Next();
+                    CampaignBoard(run);yield return PreviewWait(1.5f);yield return PreviewShot("30-turniej-drabinka");
+                    run.Result(Braxhorn.Arena.Domain.BoutOutcome.Win);CampaignBoard(run);yield return PreviewWait(1.5f);yield return PreviewShot("31-turniej-po-wygranej");
+                    run.Result(Braxhorn.Arena.Domain.BoutOutcome.Loss);CampaignBoard(run);yield return PreviewWait(1.5f);yield return PreviewShot("32-turniej-koniec");
+                }
+                if(CampaignBoardReady("arcade"))
+                {
+                    var seed=new System.Random(7);var run=new Braxhorn.Arena.Domain.CampaignRun("arcade","BRAX",Roster,seed.NextDouble);
+                    run.Result(Braxhorn.Arena.Domain.BoutOutcome.Win);run.Result(Braxhorn.Arena.Domain.BoutOutcome.Win);
+                    CampaignBoard(run);yield return PreviewWait(1.5f);yield return PreviewShot("33-arcade-sciezka");
+                    run.Result(Braxhorn.Arena.Domain.BoutOutcome.Loss);CampaignBoard(run);yield return PreviewWait(1.5f);yield return PreviewShot("34-arcade-przegrana");
+                }
                 ShowMenuPage(menuArena);yield return PreviewWait(1.5f);
             }
             ArenaBack();yield return PreviewWait(1.5f);

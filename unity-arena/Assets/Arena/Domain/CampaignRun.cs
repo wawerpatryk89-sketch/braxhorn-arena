@@ -35,6 +35,9 @@ namespace Braxhorn.Arena.Domain
         public int Index { get; private set; }
         public List<CampaignResult> History { get; } = new List<CampaignResult>();
         public List<List<CampaignBout>> Rounds { get; } = new List<List<CampaignBout>>();
+        // Read-only views for the campaign board (arcade path / tournament bracket); rules stay unchanged.
+        public CampaignBout Current => current;
+        public IReadOnlyList<string> Opponents => opponents ?? Array.Empty<string>();
 
         public CampaignRun(string mode, string player, IEnumerable<string> names, Func<double> random)
         {

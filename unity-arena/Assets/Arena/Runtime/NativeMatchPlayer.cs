@@ -116,7 +116,8 @@ namespace Braxhorn.Arena
             {if(!DuelConnected(NetworkNow)||duelUserPaused||applicationSuspended)return;var face=duelView?.Latest==null?-1:(int)duelView.Latest["actors"][1]["face"];var retreat=directionTap.Press(direction,NetworkNow,face);duelInput.Press(direction<0?"left":"right",retreat);return;}
             if(match==null||match.Paused||match.Phase!=MatchPhase.Fighting){directionTap.Reset();return;}if(directionTap.Press(direction,Time.realtimeSinceStartupAsDouble*1000,match.Player.Face))match.Press(0,FightButton.Retreat);}
         void RefreshSelection() {RefreshTrainingLabels();RefreshMenuUi();chosen.text="POSTAĆ: "+Display(Variants[variantIndex])+"\nPRZECIWNIK: "+Display(Roster[opponentIndex])+"\n"+ModeNames[modeIndex]+" · "+new[]{"ŁATWY","ŚREDNI","TRUDNY"}[difficulty]+"\n"+(mediaCatalog?.Arenas[arenaIndex].name??"BRAK KATALOGU AREN");}
-        void BeginSession()
+        // prepared = kampania pokazana już na planszy turnieju (drabinka przed pierwszą walką).
+        void BeginSession(CampaignRun prepared=null)
         {
             if(loading||mediaCatalog==null)return;
             spectating=Modes[modeIndex]=="fight"&&spectatorRequested&&pendingChallenge==null;
@@ -124,7 +125,7 @@ namespace Braxhorn.Arena
             BeginProgressSession();
             challengeRun=pendingChallenge==null?null:new ChallengeRun(pendingChallenge,Base(Variants[variantIndex]));pendingChallenge=null;
             campaign=null;survival=null;var mode=Modes[modeIndex];var player=Base(Variants[variantIndex]);
-            if(mode=="arcade"||mode=="tournament")campaign=new CampaignRun(mode,player,Roster,random.NextDouble);
+            if(mode=="arcade"||mode=="tournament")campaign=prepared!=null&&prepared.Mode==mode&&prepared.Player==player&&!prepared.Finished?prepared:new CampaignRun(mode,player,Roster,random.NextDouble);
             if(mode=="survival")survival=new SurvivalRun(player,random.NextDouble,challengeRun?.Definition.Goal??10);
             campaignOpponent=campaign?.Next()??survival?.Next()??challengeRun?.Definition.Opponent??Roster[opponentIndex];
             StartCoroutine(LoadMatch(spectating?Base(Variants[variantIndex]):Variants[variantIndex],campaignOpponent,survival?.Hp??100));

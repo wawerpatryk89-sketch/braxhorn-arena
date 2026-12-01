@@ -220,6 +220,7 @@ namespace Braxhorn.Arena
                 case "fightFilm":cinema.Skip();break;
                 case "hud":TogglePause();break;
                 case "result":ShowSelection();ShowMenuPage(menuRoster);break;
+                case "campaign":ShowSelection();ShowMenuPage(menuRoster);break;
                 case "login":OriginalTitle();break;
                 case "modes":OriginalTitle();break;
                 case "film":cinema.Skip();break;
@@ -270,7 +271,8 @@ namespace Braxhorn.Arena
             var page=skin.Page("roster");if(page==null||skin.Current!="roster")return;
             var role=rosterSide;var current=RosterCurrent;var cards=page["cards"][role];
             foreach(var off in new[]{-2,-1,0,1,2})skin.Patch("card"+off,cards[off.ToString()]?[(current+off+8)%8],fade);
-            skin.Patch("tabs",page["tabs"][role]?[RosterPlayer]?[opponentIndex]);
+            var autoTabs=RosterAutomatic?skin.Page("campaign")?["rosterTabs"]:null;
+            skin.Patch("tabs",autoTabs!=null?autoTabs[RosterPlayer]:page["tabs"][role]?[RosterPlayer]?[opponentIndex]);
             skin.Patch("count",page["counts"][current]);skin.Patch("dots",page["dots"][current]);
             skin.Patch("chip",page["chip"]["blank"]);
             skin.Patch("sound",fightAudio&&fightAudio.Muted?page["soundOff"]:null);
@@ -293,7 +295,9 @@ namespace Braxhorn.Arena
             RosterChoose((RosterCurrent+offset+8)%8);
             if(Mathf.Abs(offset)==2){RosterPaint(.25f);return;}
             if(rosterSide=="player"&&!RosterAutomatic){menuAudio?.Cue(true);RosterRole("opponent");if(offset!=0)RosterPaint(.25f);return;}
-            menuAudio?.Cue(true);RosterPaint(0);ShowMenuPage(menuArena);
+            menuAudio?.Cue(true);RosterPaint(0);
+            if(CampaignSkin){CampaignEnter();return;}
+            ShowMenuPage(menuArena);
         }
 
         // 8. Wybór areny jak w oryginale: pętla wideo areny na całym ekranie, lista, kategorie,
