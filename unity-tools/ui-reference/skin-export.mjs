@@ -284,7 +284,8 @@ for (const [W, H] of VIEWPORTS) {
       return {file, rect: clip ? round([clip.x, clip.y, clip.width, clip.height]) : [0, 0, W, H]};
     }
     const boxClip = async (sel, pad = 0) => { const r = await rect(sel); const x = Math.max(0, r[0] - pad), y = Math.max(0, r[1] - pad); return {x, y, width: Math.min(W, r[0] + r[2] + pad) - x, height: Math.min(H, r[1] + r[3] + pad) - y}; };
-    const A = {holdMs: 500, swipePx: 45, categories: {}, hero: {}, rows: {}, hold: []};
+    // stripFade: #arenaStrip ma mask-image: linear-gradient(#000 calc(100% - 22px), transparent)
+    const A = {holdMs: 500, swipePx: 45, stripFade: 22, categories: {}, hero: {}, rows: {}, hold: []};
     A.arenas = await page.evaluate(() => [...document.querySelectorAll('#arenaStrip .arena-thumb')].map(e => ({id: e.id.slice(6), name: e.querySelector('strong').textContent.trim()})));
     await picker('select', A.arenas[0].id); await wait(600);
     A.strip = await rect('#arenaStrip');

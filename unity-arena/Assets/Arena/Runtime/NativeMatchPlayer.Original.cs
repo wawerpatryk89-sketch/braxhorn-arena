@@ -270,7 +270,7 @@ namespace Braxhorn.Arena
             skin.Patch("count",page["counts"][current]);skin.Patch("dots",page["dots"][current]);
             skin.Patch("chip",page["chip"]["blank"]);
             skin.Patch("sound",fightAudio&&fightAudio.Muted?page["soundOff"]:null);
-            if(rosterChipName){rosterChipName.text=online?.Authenticated==true&&!string.IsNullOrEmpty(online.Name)?online.Name:"GRACZ";rosterChipName.transform.SetAsLastSibling();}
+            if(rosterChipName){rosterChipName.text=online?.Authenticated==true&&!string.IsNullOrEmpty(online.Name)?online.Name:!string.IsNullOrEmpty(progress?.Name)?progress.Name:"GRACZ";rosterChipName.transform.SetAsLastSibling();}
             if(rosterChipYou){rosterChipYou.text="TY";rosterChipYou.transform.SetAsLastSibling();}
         }
         void RosterChoose(int fighter)
@@ -295,6 +295,7 @@ namespace Braxhorn.Arena
         // 8. Wybór areny jak w oryginale: pętla wideo areny na całym ekranie, lista, kategorie,
         // przesunięcie palcem zmienia arenę, WALCZ trzeba przytrzymać pół sekundy.
         string arenaCategory="all";
+        bool arenaChosen;
         UnityEngine.Video.VideoPlayer arenaLoop;
         RectTransform arenaList;
         readonly Dictionary<string,RawImage> arenaRows=new Dictionary<string,RawImage>();
@@ -304,7 +305,8 @@ namespace Braxhorn.Arena
         {
             var page=skin.Page("arena");if(!OriginalReady||page==null||mediaCatalog==null)return;
             LeaveIntegrationPages();arenaCategory="all";
-            if(page["rows"][ArenaId]==null)arenaIndex=Mathf.Max(0,Array.FindIndex(mediaCatalog.Arenas,a=>a.id==(string)page["arenas"][0]["id"]));
+            // Jak w oryginale: na start pierwsza arena z listy; potem ostatnio wybrana.
+            if(!arenaChosen||page["rows"][ArenaId]==null){arenaChosen=true;arenaIndex=Mathf.Max(0,Array.FindIndex(mediaCatalog.Arenas,a=>a.id==(string)page["arenas"][0]["id"]));RefreshSelection();}
             skin.Release(new HashSet<string>());
             skin.Show("arena",null,()=>
             {
@@ -314,7 +316,6 @@ namespace Braxhorn.Arena
                 skin.Patch("chrome",page["chrome"]);
                 skin.Hit("Wstecz",hits["back"],ArenaBack);
                 foreach(var category in ((JObject)hits["categories"]).Properties()){var id=category.Name;skin.Hit("Kategoria "+id,category.Value,()=>ArenaFilter(id));}
-                skin.Hit("Dźwięk",hits["sound"],()=>{ToggleSound();ArenaPaint(0);});
                 var confirm=skin.Hit("WALCZ",hits["confirm"],null);
                 if(confirm)
                 {
@@ -330,7 +331,7 @@ namespace Braxhorn.Arena
             if(arenaList)Destroy(arenaList.parent.gameObject);arenaRows.Clear();
             var ids=ArenaVisible(page);var row=(float)page["rowHeight"];var strip=page["strip"];var width=(float)strip[2];
             var padding=Mathf.Max(0,(float)page["stripContent"]-(((JArray)page["arenas"]).Count+1)*row);
-            arenaList=skin.Scroll("Areny",strip,(ids.Length+1)*row+padding);
+            arenaList=skin.Scroll("Areny",strip,(ids.Length+1)*row+padding,page["stripFade"]!=null?(float)page["stripFade"]:22);
             skin.ImageIn(arenaList,(string)page["rows"]["random"]["file"],new Rect(0,0,width,row));
             skin.HitIn(arenaList,"Losowa arena",new Rect(0,0,width,row),ArenaRandom);
             for(var i=0;i<ids.Length;i++)
@@ -346,7 +347,6 @@ namespace Braxhorn.Arena
             skin.Patch("categories",page["categories"][arenaCategory]["header"]);
             skin.Patch("hero",page["hero"][ArenaId],fade);
             skin.Patch("hold",page["hold"][0]);
-            skin.Patch("sound",fightAudio&&fightAudio.Muted?page["soundOff"]:page["soundOn"]);
             foreach(var row in arenaRows)skin.Fill(row.Value,(string)page["rows"][row.Key][row.Key==ArenaId?"on":"idle"]["file"]);
         }
         void ArenaMedia()

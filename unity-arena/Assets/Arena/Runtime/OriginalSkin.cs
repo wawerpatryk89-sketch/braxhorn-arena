@@ -34,7 +34,8 @@ namespace Braxhorn.Arena
         Camera eye;
         RenderTexture target;
         RawImage output;
-        Material videoMaterial;
+        Material videoMaterial,listMaterial;
+        float listFade=22;
         bool gamma;
         const int UiLayer=5;
         RectTransform viewport,root,layer;
@@ -92,6 +93,7 @@ namespace Braxhorn.Arena
         void BuildCanvas()
         {
             var composite=Resources.Load<Shader>("OriginalInterface/OriginalInterfaceComposite");var film=Resources.Load<Shader>("OriginalInterface/OriginalInterfaceVideo");
+            var list=Resources.Load<Shader>("OriginalInterface/OriginalInterfaceList");if(list&&list.isSupported)listMaterial=new Material(list);
             gamma=composite&&film&&composite.isSupported&&QualitySettings.activeColorSpace==ColorSpace.Linear;
             canvas=new GameObject("Original interface v271",typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster)).GetComponent<Canvas>();
             if(gamma)
@@ -100,7 +102,7 @@ namespace Braxhorn.Arena
                 eye=new GameObject("Original interface camera").AddComponent<Camera>();
                 eye.clearFlags=CameraClearFlags.SolidColor;eye.backgroundColor=Color.black;eye.cullingMask=1<<UiLayer;eye.orthographic=true;eye.depth=-50;
                 eye.allowHDR=false;eye.allowMSAA=false;eye.useOcclusionCulling=false;eye.transform.position=new Vector3(0,-500,-10);
-                canvas.renderMode=RenderMode.ScreenSpaceCamera;canvas.worldCamera=eye;canvas.planeDistance=1;canvas.vertexColorAlwaysGammaSpace=true;
+                canvas.renderMode=RenderMode.ScreenSpaceCamera;canvas.worldCamera=eye;canvas.planeDistance=1;
                 screenCanvas=new GameObject("Original interface on screen",typeof(Canvas)).GetComponent<Canvas>();screenCanvas.renderMode=RenderMode.ScreenSpaceOverlay;screenCanvas.sortingOrder=40;
                 output=NewRaw("Gamma composite",screenCanvas.transform);Stretch(output.rectTransform);output.material=new Material(composite);
                 videoMaterial=new Material(film);EnsureTarget();
@@ -156,6 +158,7 @@ namespace Braxhorn.Arena
             viewport.anchorMin=new Vector2(safe.xMin/screen.x,safe.yMin/screen.y);viewport.anchorMax=new Vector2(safe.xMax/screen.x,safe.yMax/screen.y);viewport.offsetMin=viewport.offsetMax=Vector2.zero;
             // Jak w przeglądarce: strona wypełnia cały widok (object-fit: cover dla obrazu ekranu).
             var scale=Mathf.Max(safe.width/Size.x,safe.height/Size.y);root.localScale=new Vector3(scale,scale,1);
+            if(listMaterial)listMaterial.SetFloat("_Fade",listFade*scale);
             if(video.enabled&&video.texture)CoverVideo();
             if(poster.enabled&&poster.texture)Cover(poster);
         }
@@ -307,8 +310,10 @@ namespace Braxhorn.Arena
         void ClearPoster(){posterUrl=null;if(poster){poster.enabled=false;poster.texture=null;}if(posterOwned){Destroy(posterOwned);posterOwned=null;}}
 
         // Przewijana lista (np. areny): wiersze to obrazy oryginału, przewijanie palcem jak w przeglądarce.
-        public RectTransform Scroll(string name,JToken rect,float contentHeight)
+        // fadeCss: zanikanie przy dolnej krawędzi listy w pikselach CSS (mask-image oryginału).
+        public RectTransform Scroll(string name,JToken rect,float contentHeight,float fadeCss=0)
         {
+            listFade=fadeCss;if(listMaterial)listMaterial.SetFloat("_Fade",Mathf.Max(.001f,listFade*Units));
             var view=new GameObject("Scroll: "+name,typeof(RectTransform),typeof(Image),typeof(RectMask2D),typeof(ScrollRect));view.layer=UiLayer;
             Place((RectTransform)view.transform,rect);hits.Add(view);view.GetComponent<Image>().color=new Color(1,1,1,0);
             var content=new GameObject("Content",typeof(RectTransform)).GetComponent<RectTransform>();content.gameObject.layer=UiLayer;content.SetParent(view.transform,false);
@@ -324,7 +329,9 @@ namespace Braxhorn.Arena
         }
         public RawImage ImageIn(RectTransform parent,string file,Rect box)
         {
-            var raw=NewRaw("Image",parent);Local(raw.rectTransform,parent,box);raw.enabled=false;Fill(raw,file);return raw;
+            var raw=NewRaw("Image",parent);Local(raw.rectTransform,parent,box);raw.enabled=false;
+            if(listMaterial&&listFade>0)raw.material=listMaterial;
+            Fill(raw,file);return raw;
         }
         public void Fill(RawImage raw,string file)
         {
@@ -356,7 +363,7 @@ namespace Braxhorn.Arena
         {
             var obj=new GameObject(name,typeof(RectTransform),typeof(Text));obj.layer=UiLayer;var text=obj.GetComponent<Text>();Place(text.rectTransform,rect);hits.Add(obj);
             text.font=font;text.raycastTarget=false;text.alignment=anchor;text.supportRichText=false;text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Overflow;
-            text.fontSize=Mathf.RoundToInt(style?["size"]!=null?(float)style["size"]:14);text.color=CssColor((string)style?["color"],Color.white);
+            text.fontSize=Mathf.RoundToInt(style?["size"]!=null?(float)style["size"]:14);text.color=TextColor(CssColor((string)style?["color"],Color.white));
             return text;
         }
         public InputField Field(string name,JObject spec)
@@ -381,6 +388,9 @@ namespace Braxhorn.Arena
             r.offsetMin=new Vector2(pad,0);r.offsetMax=new Vector2(-pad,0);
         }
         void ClearHits(){foreach(var h in hits)if(h)Destroy(h);hits.Clear();}
+        // W składaniu gamma kolor wierzchołków jest po drodze zamieniany na liniowy; podajemy go więc tak,
+        // żeby po tej zamianie wyszła dokładnie wartość z CSS oryginału.
+        Color TextColor(Color css)=>gamma?new Color(Mathf.LinearToGammaSpace(css.r),Mathf.LinearToGammaSpace(css.g),Mathf.LinearToGammaSpace(css.b),css.a):css;
         public static Color CssColor(string css,Color fallback)
         {
             if(string.IsNullOrEmpty(css))return fallback;
@@ -407,7 +417,7 @@ namespace Braxhorn.Arena
             foreach(var r in pending.Values)r.Abort();pending.Clear();
             foreach(var t in textures.Values)if(t)Destroy(t);textures.Clear();
             if(canvas)Destroy(canvas.gameObject);if(screenCanvas)Destroy(screenCanvas.gameObject);if(eye)Destroy(eye.gameObject);
-            if(target){target.Release();Destroy(target);}if(videoMaterial)Destroy(videoMaterial);
+            if(target){target.Release();Destroy(target);}if(videoMaterial)Destroy(videoMaterial);if(listMaterial)Destroy(listMaterial);
         }
     }
 
