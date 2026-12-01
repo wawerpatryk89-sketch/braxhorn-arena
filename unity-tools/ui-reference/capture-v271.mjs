@@ -28,13 +28,12 @@ async function onResponse(res) {
     if (!u.startsWith(BASE) || res.status() >= 300 || MEDIA.test(u) || u.includes('/cdn-cgi/')) return;
     const ct = res.headers()['content-type'] || '';
     if (/video|audio/.test(ct)) return;
-    if (new URL(u).pathname.startsWith('/api/fighter-media')) return;
     const body = await res.body();
-    if (body.length > 25e6) return;
+    if (body.length > 90e6) return;
     const f = mirrorPath(u);
     fs.mkdirSync(path.dirname(f), {recursive: true});
     fs.writeFileSync(f, body);
-    saved.set(u, {status: res.status(), ct, bytes: body.length});
+    saved.set(u, {status: res.status(), ct, bytes: body.length, file: path.relative(MIRROR, f), encoding: res.headers()['content-encoding'] || ''});
   } catch (e) { /* odpowiedź bez treści */ }
 }
 
