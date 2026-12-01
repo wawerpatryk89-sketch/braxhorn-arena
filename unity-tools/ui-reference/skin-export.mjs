@@ -22,7 +22,7 @@ const JPEG = +(process.env.SKIN_JPEG || 92);
 const STRIP = html => html.replace(/<button id="adventureMode"[\s\S]*?<\/button>/, ''); // bez trybu przygodowego
 
 const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.webmanifest': 'application/manifest+json'};
-const GUEST = {player: {id: 'guest-skin', name: 'GRACZ', avatar: 'male', language: 'pl', authenticated: false, isOwner: false, hasPassword: false}, authenticated: false};
+const GUEST = {player: {id: 'guest-skin', name: 'GRACZ', avatar: '/assets/avatar-male.jpg', language: 'pl', authenticated: false, isOwner: false, hasPassword: false}, authenticated: false};
 
 async function routeLocal(ctx) {
   const mirror = path.join(LOCAL, 'mirror');
@@ -139,7 +139,13 @@ for (const [W, H] of VIEWPORTS) {
     s.background = await full('login.jpg', ['#accountError', '#accountNick::placeholder', '#accountPassword::placeholder']);
     s.backgroundWithPlaceholders = await full('login-empty.jpg', ['#accountError']);
     s.inputs = {};
-    for (const i of ['#accountNick', '#accountPassword']) s.inputs[i.slice(1)] = {rect: await rect(i), style: await style(i), placeholder: await page.$eval(i, e => e.placeholder), placeholderStyle: await style(i, '::placeholder'), password: await page.$eval(i, e => e.type === 'password'), maxLength: await page.$eval(i, e => e.maxLength)};
+    for (const i of ['#accountNick', '#accountPassword']) {
+      s.inputs[i.slice(1)] = {rect: await rect(i), style: await style(i), placeholder: await page.$eval(i, e => e.placeholder), placeholderStyle: await style(i, '::placeholder'), password: await page.$eval(i, e => e.type === 'password'), maxLength: await page.$eval(i, e => e.maxLength)};
+      // pole bez podpowiedzi (gdy gracz coś wpisał) jako łata; podpowiedź zostaje w obrazie ekranu
+      const id = await css(`${i}::placeholder{color:transparent!important}`);
+      s.inputs[i.slice(1)].filled = await patch(i, `login-${i.slice(1)}-filled.jpg`, 0);
+      await uncss(id);
+    }
     s.error = {rect: await rect('#accountNote') || await rect('#accountError'), style: await style('#accountError')};
     s.soundOff = await soundPatch('login');
     s.hits = await buttons('body');

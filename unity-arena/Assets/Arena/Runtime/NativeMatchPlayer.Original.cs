@@ -80,7 +80,7 @@ namespace Braxhorn.Arena
         {
             if(!OriginalReady)return;LeaveIntegrationPages();
             var page=skin.Page("login");
-            skin.Show("login",(string)page["background"],()=>
+            skin.Show("login",(string)(page["backgroundWithPlaceholders"]??page["background"]),()=>
             {
                 var hits=page["hits"];var inputs=(JObject)page["inputs"];
                 originalNick=skin.Field("Nick",(JObject)inputs["accountNick"]);

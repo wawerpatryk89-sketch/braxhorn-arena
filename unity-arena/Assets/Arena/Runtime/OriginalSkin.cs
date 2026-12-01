@@ -226,7 +226,7 @@ namespace Braxhorn.Arena
         {
             if(item==null||item.Type==JTokenType.Null){patch.enabled=false;return;}
             var file=(string)item["file"];var token=generation;
-            StartCoroutine(Fetch(file,t=>{if(token!=generation||!t)return;patch.texture=t;patch.enabled=true;var r=patch.rectTransform;r.SetParent(root,false);r.SetSiblingIndex(layer.GetSiblingIndex());r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,1);var rect=item["rect"];r.anchoredPosition=new Vector2((float)rect[0],-(float)rect[1]);r.sizeDelta=new Vector2((float)rect[2],(float)rect[3]);}));
+            StartCoroutine(Fetch(file,t=>{if(token!=generation||!t)return;patch.texture=t;patch.enabled=true;var r=patch.rectTransform;r.SetParent(root,false);layer.SetAsLastSibling();r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,1);var rect=item["rect"];r.anchoredPosition=new Vector2((float)rect[0],-(float)rect[1]);r.sizeDelta=new Vector2((float)rect[2],(float)rect[3]);}));
         }
         // Nazwane łaty (np. karty zawodników na miejscach karuzeli): nieprzezroczyste fragmenty oryginału,
         // przy zmianie płynne przenikanie. Łata zawiera tło spod elementu, więc składa się piksel w piksel.
@@ -236,8 +236,7 @@ namespace Braxhorn.Arena
             named.TryGetValue(key,out var image);
             if(item==null||item.Type==JTokenType.Null){if(image)image.enabled=false;return;}
             var file=(string)item["file"];var token=generation;
-            if(!image){image=NewRaw("Patch "+key,root);image.enabled=false;named[key]=image;}
-            image.transform.SetSiblingIndex(layer.GetSiblingIndex());
+            if(!image){image=NewRaw("Patch "+key,root);image.enabled=false;named[key]=image;layer.SetAsLastSibling();}
             var rect=item["rect"];var r=image.rectTransform;r.anchorMin=r.anchorMax=r.pivot=new Vector2(0,1);
             StartCoroutine(PatchRoutine(image,file,new Vector2((float)rect[0],-(float)rect[1]),new Vector2((float)rect[2],(float)rect[3]),fadeSeconds,token));
         }
@@ -247,7 +246,7 @@ namespace Braxhorn.Arena
             if(token!=generation||!texture||!image)yield break;
             var r=image.rectTransform;
             if(seconds<=0||!image.enabled||!image.texture||r.anchoredPosition!=at||r.sizeDelta!=size){r.anchoredPosition=at;r.sizeDelta=size;image.texture=texture;image.enabled=true;image.color=Color.white;yield break;}
-            var over=NewRaw("Patch fade",root);over.transform.SetSiblingIndex(image.transform.GetSiblingIndex()+1);
+            var over=NewRaw("Patch fade",root);over.transform.SetSiblingIndex(image.transform.GetSiblingIndex()+1);layer.SetAsLastSibling();
             var o=over.rectTransform;o.anchorMin=o.anchorMax=o.pivot=new Vector2(0,1);o.anchoredPosition=at;o.sizeDelta=size;over.texture=texture;
             for(var t=0f;t<seconds;t+=Time.unscaledDeltaTime){if(token!=generation||!image){Destroy(over.gameObject);yield break;}var k=t/seconds;over.color=new Color(1,1,1,k*k*(3-2*k));yield return null;}
             image.texture=texture;Destroy(over.gameObject);
@@ -303,18 +302,19 @@ namespace Braxhorn.Arena
             obj.GetComponent<Image>().color=new Color(1,1,1,0);
             var field=obj.GetComponent<InputField>();
             var value=Label("Value",new JArray(0,0,1,1),style,TextAnchor.MiddleLeft);Inside(value.rectTransform,obj.transform,pad);
-            var hint=Label("Placeholder",new JArray(0,0,1,1),spec["placeholderStyle"],TextAnchor.MiddleLeft);Inside(hint.rectTransform,obj.transform,pad);hint.text=(string)spec["placeholder"];
-            field.textComponent=value;field.placeholder=hint;field.lineType=InputField.LineType.SingleLine;
+            // Podpowiedź ("Nick", "Hasło") jest w obrazie ekranu; po wpisaniu tekstu zakrywa ją łata pola z oryginału.
+            field.textComponent=value;field.lineType=InputField.LineType.SingleLine;
+            var filled=spec["filled"];var key="field "+name;field.onValueChanged.AddListener(text=>Patch(key,string.IsNullOrEmpty(text)?null:filled));
             field.characterLimit=spec["maxLength"]!=null&&(int)spec["maxLength"]>0?(int)spec["maxLength"]:64;
             field.contentType=(bool?)spec["password"]==true?InputField.ContentType.Password:InputField.ContentType.Standard;
             field.caretColor=value.color;field.selectionColor=new Color(.55f,.85f,.3f,.35f);
             return field;
         }
-        // Pole tekstowe leży nad ramką z obrazu oryginału; tekst zaczyna się za ikoną (jak padding w CSS).
+        // Pole tekstowe leży nad ramką z obrazu oryginału; tekst zaczyna się jak padding pola w CSS.
         void Inside(RectTransform r,Transform parent,float pad)
         {
             r.SetParent(parent,false);r.anchorMin=Vector2.zero;r.anchorMax=Vector2.one;r.pivot=new Vector2(.5f,.5f);
-            r.offsetMin=new Vector2(pad+32,0);r.offsetMax=new Vector2(-pad,0);
+            r.offsetMin=new Vector2(pad,0);r.offsetMax=new Vector2(-pad,0);
         }
         void ClearHits(){foreach(var h in hits)if(h)Destroy(h);hits.Clear();}
         public static Color CssColor(string css,Color fallback)

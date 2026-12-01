@@ -12,7 +12,7 @@ const BASE = 'https://braxhorn-p0-preview.wawerpatryk89.chatgpt.site';
 const mediaMap = fs.existsSync(path.join(refDir, 'media-map.json')) ? JSON.parse(fs.readFileSync(path.join(refDir, 'media-map.json'), 'utf8')) : {};
 fs.mkdirSync(outDir, {recursive: true});
 const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.webmanifest': 'application/manifest+json', '.gz': 'application/gzip'};
-const GUEST = {player: {id: 'guest-local', name: 'GRACZ', avatar: 'male', language: 'pl', authenticated: false, isOwner: false, hasPassword: false}, authenticated: false};
+const GUEST = {player: {id: 'guest-local', name: 'GRACZ', avatar: '/assets/avatar-male.jpg', language: 'pl', authenticated: false, isOwner: false, hasPassword: false}, authenticated: false};
 const missing = new Set();
 
 const browser = await chromium.launch({args: ['--autoplay-policy=no-user-gesture-required']});
