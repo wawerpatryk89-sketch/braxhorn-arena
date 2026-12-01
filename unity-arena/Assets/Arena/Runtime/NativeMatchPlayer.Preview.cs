@@ -103,6 +103,17 @@ namespace Braxhorn.Arena
                     CampaignBoard(run);yield return PreviewWait(1.5f);yield return PreviewShot("33-arcade-sciezka");
                     run.Result(Braxhorn.Arena.Domain.BoutOutcome.Loss);CampaignBoard(run);yield return PreviewWait(1.5f);yield return PreviewShot("34-arcade-przegrana");
                 }
+                if(CampaignBoardReady("survival"))
+                {
+                    var seed=new System.Random(5);survival=new Braxhorn.Arena.Domain.SurvivalRun("BRAX",seed.NextDouble,10);
+                    survival.Result(Braxhorn.Arena.Domain.BoutOutcome.Win,47);
+                    var kickers=skin.Page("fight")?["result"]?["survivalKickers"] as Newtonsoft.Json.Linq.JArray;
+                    if(kickers!=null&&kickers.Count>1&&OriginalResultShow("BRAX",null,"1 : 0","BRAX — VEXA","survivalNext",kickers[1])){yield return PreviewWait(1.5f);yield return PreviewShot("35-survival-wynik");}
+                    SurvivalBoard();yield return PreviewWait(1.5f);yield return PreviewShot("36-survival-plansza");
+                    survival=null;
+                }
+                if(skin.Page("hub")!=null){OriginalHub();yield return PreviewWait(1.5f);yield return PreviewShot("37-wyzwania-i-rekordy");}
+                if(skin.Page("survival")!=null){OriginalSurvival();yield return PreviewWait(1.5f);yield return PreviewShot("38-survival-ustawienia");difficulty=2;skin.SetState(SurvivalState(skin.Page("survival")),0);yield return PreviewWait(1f);yield return PreviewShot("39-survival-trudny");difficulty=1;modeIndex=0;}
                 hudPreview=false;
                 ShowMenuPage(menuArena);yield return PreviewWait(1.5f);
             }

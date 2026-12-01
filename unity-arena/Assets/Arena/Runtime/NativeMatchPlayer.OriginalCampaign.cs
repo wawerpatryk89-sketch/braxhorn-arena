@@ -20,7 +20,8 @@ namespace Braxhorn.Arena
         CampaignRun boardRun;
 
         bool CampaignBoardReady(string mode)=>OriginalReady&&skin.Page("campaign")?[mode]?["background"]!=null;
-        bool CampaignSkin=>FightSkin&&(Modes[modeIndex]=="arcade"||Modes[modeIndex]=="tournament")&&CampaignBoardReady(Modes[modeIndex]);
+        bool CampaignSkin=>FightSkin&&(Modes[modeIndex]=="arcade"||Modes[modeIndex]=="tournament"||Modes[modeIndex]=="survival")&&CampaignBoardReady(Modes[modeIndex]);
+        bool hubLegacy;
 
         // jak randomArena() w oryginale: dowolna arena poza bieżącą
         void CampaignRandomArena()
@@ -111,6 +112,85 @@ namespace Braxhorn.Arena
                         if(mark!=null)skin.SpriteAt("Znacznik "+name,mark,boxX,rowY);
                     }
                 }
+        }
+
+        // ---------- WYZWANIA I REKORDY, SURVIVAL ----------
+        string PlayerChipName()=>online?.Authenticated==true&&!string.IsNullOrEmpty(online.Name)?online.Name:!string.IsNullOrEmpty(progress?.Name)?progress.Name:"GRACZ";
+        void ChipLabels(JToken chip)
+        {
+            if(chip?["name"]==null)return;
+            var name=skin.Label("Gracz",chip["name"]["rect"],chip["name"],TextAnchor.MiddleLeft);name.horizontalOverflow=HorizontalWrapMode.Overflow;name.text=PlayerChipName();
+            if(chip["you"]!=null){var you=skin.Label("TY",chip["you"]["rect"],chip["you"],TextAnchor.MiddleLeft);you.horizontalOverflow=HorizontalWrapMode.Overflow;you.text="TY";}
+        }
+        void OriginalHub()
+        {
+            var page=skin.Page("hub");if(page==null)return;LeaveIntegrationPages();hubLegacy=false;
+            skin.Release(new HashSet<string>());
+            skin.Show("hub",(string)page["background"],()=>
+            {
+                ChipLabels(page["chip"]);var hits=page["hits"];
+                skin.Hit("Wstecz",hits?["hubBack"]?["rect"],()=>{menuAudio?.Cue();OriginalModes();});
+                skin.Hit("Survival",hits?["survivalMode"]?["rect"],()=>{menuAudio?.Cue(true);if(skin.Page("survival")!=null)OriginalSurvival();else{modeIndex=4;hubLegacy=true;ShowMenuPage(menuSetup);hubLegacy=false;}});
+                // lista wyzwań i ranking są jeszcze na dotychczasowych ekranach
+                skin.Hit("Wyzwania",hits?["challengesMode"]?["rect"],()=>{menuAudio?.Cue(true);hubLegacy=true;ShowMenuPage(menuHub);hubLegacy=false;OpenChallenges();});
+                skin.Hit("Ranking",hits?["achievementsMode"]?["rect"],()=>{menuAudio?.Cue(true);ShowMenuPage(menuRecords);});
+            });
+        }
+        static readonly string[] SurvivalLevels={"survival-easy","survival-normal","survival-hard"};
+        string SurvivalState(JObject page){var states=(JObject)page["states"];return (string)(states[SurvivalLevels[Mathf.Clamp(difficulty,0,2)]]??states.Properties().First().Value);}
+        void OriginalSurvival()
+        {
+            var page=skin.Page("survival");if(page==null)return;LeaveIntegrationPages();
+            modeIndex=Array.IndexOf(Modes,"survival");spectatorRequested=false;
+            skin.Show("survival",SurvivalState(page),()=>
+            {
+                ChipLabels(page["chip"]);var hits=page["hits"];var text=page["text"];
+                // rekord świata wymaga rankingu online; własny rekord z zapisanego postępu
+                var player=Base(Variants[variantIndex]);var best=0;
+                foreach(var fighter in Roster){var row=progress?.Fighter(fighter);if(row?["bestSurvival"]!=null)best=Mathf.Max(best,(int)row["bestSurvival"]);}
+                void Put(string key,string value){if(text?[key]==null)return;var t=skin.Label(key,text[key]["rect"],text[key],TextAnchor.MiddleLeft);t.horizontalOverflow=HorizontalWrapMode.Overflow;t.text=value;}
+                Put("best","—");Put("bestNote","Brak połączenia. Spróbuj ponownie.");
+                Put("own",best>0?best.ToString():"—");Put("ownNote",best>0?PlayerChipName():"Brak zapisanego wyniku na tym poziomie.");
+                skin.Hit("Wstecz",hits?["survivalBack"]?["rect"],()=>{menuAudio?.Cue();OriginalHub();});
+                for(var i=0;i<SurvivalLevels.Length;i++)
+                {
+                    var value=i;
+                    skin.Hit(SurvivalLevels[i],hits?[SurvivalLevels[i]]?["rect"],()=>{difficulty=value;menuAudio?.Cue();skin.SetState(SurvivalState(page),.32f);RefreshSelection();});
+                }
+                skin.Hit("Wybierz zawodnika",hits?["survivalStart"]?["rect"],()=>{menuAudio?.Cue(true);ShowMenuPage(menuRoster);});
+            });
+        }
+        // Plansza między walkami survival (survivalBoard() w oryginale).
+        void SurvivalBoard()
+        {
+            var page=skin.Page("campaign")?["survival"] as JObject;if(page==null||survival==null)return;
+            var run=survival;LeaveIntegrationPages();
+            var opponent=run.Next();
+            skin.Show("campaign",(string)page["background"],()=>
+            {
+                var numbers=page["numbers"] as JArray;var hp=page["hp"] as JArray;
+                if(numbers!=null&&numbers.Count>0)skin.Sprite("Pokonani",numbers[Mathf.Clamp(run.Score,0,numbers.Count-1)]);
+                var health=run.Finished?page["over"]:hp!=null&&hp.Count>1?hp[Mathf.Clamp(Mathf.RoundToInt((float)run.Hp),1,hp.Count-1)]:null;
+                if(health!=null&&health.Type!=JTokenType.Null)skin.Sprite("Zdrowie",health);
+                var versus=skin.Page("campaign")?["arcade"]?["versus"]?[run.Player]?[opponent??"END"];
+                if(versus!=null)skin.Sprite("Para",versus);
+                var style=page["status"];
+                if(style!=null)
+                {
+                    var record=progress?.Fighter(run.Player)?["bestSurvival"];
+                    var text=skin.Label("Stan",style["rect"],style,TextAnchor.MiddleCenter);text.horizontalOverflow=HorizontalWrapMode.Overflow;
+                    text.text="ZWYCIĘSTWA: "+run.Score+" · REKORD: "+(record!=null?(int)record:0);
+                }
+                if(run.Finished&&page["again"]!=null)skin.Patch("Nowa seria",page["again"]);
+                var hits=page["hits"];
+                skin.Hit("Wybór zawodnika",hits?["campaignBack"]?["rect"],()=>{if(loading)return;menuAudio?.Cue();ShowSelection();ShowMenuPage(menuRoster);});
+                skin.Hit("Kolejna walka",hits?["campaignStart"]?["rect"],()=>
+                {
+                    if(loading)return;menuAudio?.Cue(true);CampaignRandomArena();skin.Freeze();
+                    if(run.Finished||match==null)BeginSession();else ContinueSession();
+                    if(!loading&&match==null)ShowMenuPage(menuRoster);
+                });
+            });
         }
 
         // Ścieżka arcade: siedem kart rywali, nagłówek „X VS Y”.

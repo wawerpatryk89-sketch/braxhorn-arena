@@ -378,7 +378,8 @@ for (const [W, H] of VIEWPORTS) {
     const F = {players: {}, opponent: {}};
     for (const player of FIGHT_PLAYERS) {
       const name = FIGHTERS[player];
-      try {
+      // dwie próby na zawodnika: pojedyncze potknięcie sieci lub czasu nie może zostawić skórki bez jego przycisków
+      for (let attempt = 0; attempt < 2 && !F.players[name]; attempt++) try {
         await toFight(player);
         for (let i = 0; i < 90 && !(await vis('#filmSkip')) && !(await vis('#helpContinue')) && !(await vis('#fightLoadError')); i++) await wait(500);
         if (await vis('#fightLoadError')) throw new Error('oryginał nie wczytał walki');
@@ -386,7 +387,8 @@ for (const [W, H] of VIEWPORTS) {
         if (await vis('#filmSkip')) {
           await wait(600);
           if (!F.film) F.film = {exit: await cut('#filmExit', 'fight-film-exit.png', {pad: 10}), skip: await cut('#filmSkip', 'fight-film-skip.png', {pad: 12})};
-          await tap('#filmSkip', 1200);
+          // film mógł się właśnie skończyć sam - wtedy przycisku już nie ma i to nie jest błąd
+          if (await vis('#filmSkip')) await tap('#filmSkip', 1200).catch(() => {});
         }
         for (let i = 0; i < 60 && !(await vis('#helpContinue')); i++) await wait(500);
         await wait(900);
@@ -523,6 +525,11 @@ for (const [W, H] of VIEWPORTS) {
                 await page.evaluate(t => { document.querySelector('#resultScore').textContent = t; }, t);
                 R.scores[t] = await cut('#resultScore', `result-score-${t.replace(/[^0-9]+/g, '-')}.png`, {pad: 6});
               }
+              R.survivalKickers = [];
+              for (let n = 0; n <= 30; n++) {
+                await page.evaluate(t => { document.querySelector('#resultKicker').textContent = t; }, 'SURVIVAL · ZWYCIĘSTWA ' + n);
+                R.survivalKickers[n] = await cut('#resultKicker', `result-kicker-survival-${n}.png`, {pad: 4});
+              }
               R.names = await textStyle('#resultNames');
               for (const [key, t] of [['next', 'DALEJ →'], ['bracket', 'DRABINKA →'], ['summary', 'PODSUMOWANIE →'], ['survivalNext', 'NASTĘPNY RYWAL →'], ['survivalResult', 'WYNIK SURVIVAL →']]) {
                 await page.evaluate(t => { document.querySelector('#rematch').textContent = t; }, t);
@@ -552,7 +559,7 @@ for (const [W, H] of VIEWPORTS) {
           F.controlsBox = await rect('#controls');
         }
         manifest.screens.fight = F; save();
-      } catch (e) { errors.push(`walka ${name}: ` + e.message.split('\n')[0]); await page.evaluate(() => { if (window.__skinRaf) { window.requestAnimationFrame = window.__skinRaf; window.__skinRaf = null; for (const cb of window.__skinHeld.splice(0)) requestAnimationFrame(cb); } }).catch(() => {}); }
+      } catch (e) { if (attempt) errors.push(`walka ${name}: ` + e.message.split('\n')[0]); else console.log('walka', name, 'ponowna próba:', e.message.split('\n')[0]); await page.evaluate(() => { if (window.__skinRaf) { window.requestAnimationFrame = window.__skinRaf; window.__skinRaf = null; for (const cb of window.__skinHeld.splice(0)) requestAnimationFrame(cb); } }).catch(() => {}); }
     }
   } else if (!chrome) errors.push('walka: brak Google Chrome, ekran walki pominięty');
 
@@ -669,7 +676,7 @@ for (const [W, H] of VIEWPORTS) {
     // nagłówek „X VS Y”: każda para, zwycięzca („X VS X”) i koniec po przegranej („X VS KONIEC”)
     for (const p of FIGHTERS) {
       A.versus[p] = {};
-      for (const o of [...FIGHTERS.filter(n => n !== p), p, '']) {
+      for (const o of [...FIGHTERS.filter(n => n !== p), 'BOSS', p, '']) {
         await board({player: p, opponents: seven(p === 'NYXA' ? 'BRAX' : 'NYXA'), index: -1, rival: o || null}); await loaded();
         A.versus[p][o || 'END'] = await cut('#campaignMatchup', `campaign-vs-${p}-${o || 'end'}.png`, {pad: 3});
       }
@@ -678,7 +685,63 @@ for (const [W, H] of VIEWPORTS) {
     await page.evaluate(() => { document.querySelector('#campaignStart').textContent = 'ZAGRAJ OD NOWA'; }); await wait(500);
     A.again = await patch('#campaignStart', 'campaign-arcade-again.png', 12);
     C.arcade = A; manifest.screens.campaign = C; save();
+
+    // ----- SURVIVAL ----- (plansza między walkami, jak survivalBoard() w oryginale)
+    const V = {numbers: [], hp: []};
+    const survival = (score, hp, finished) => page.evaluate(([score, hp, finished]) => {
+      const $ = s => document.querySelector(s);
+      $('#campaignTitle').textContent = 'SURVIVAL'; $('#campaignScreen').classList.remove('tournament-layout'); $('#campaignBracket').classList.remove('arcade-path');
+      $('#campaignStatus').textContent = 'ZWYCIĘSTWA: 3 · REKORD: 7';
+      $('#campaignBracket').innerHTML = '<div class="survival-summary"><strong>' + score + '</strong><span>POKONANYCH RYWALI</span><p>' + (finished ? 'Seria zakończona. Spróbuj pobić swój rekord.' : 'ZDROWIE NA KOLEJNĄ WALKĘ: ' + hp + '/100') + '</p></div>';
+      $('#campaignNote').textContent = 'Jedna runda na rywala. Po wygranej odzyskujesz 20 zdrowia. Przegrana kończy serię.';
+      $('#campaignStart').textContent = finished ? 'NOWA SERIA' : 'KOLEJNA WALKA →';
+    }, [score, hp, finished]);
+    await survival(3, 80, false); await wait(700); await settle();
+    V.background = await full('campaign-survival.jpg', ['#campaignStatus', '#campaignMatchup', '.survival-summary strong', '.survival-summary p']);
+    V.status = await textStyle('#campaignStatus');
+    V.hits = await buttons('#campaignScreen');
+    for (let n = 0; n <= 30; n++) { await page.evaluate(n => { document.querySelector('.survival-summary strong').textContent = n; }, n); V.numbers[n] = await cut('.survival-summary strong', `campaign-survival-score-${n}.png`, {pad: 6}); }
+    for (let n = 1; n <= 100; n++) { await page.evaluate(n => { document.querySelector('.survival-summary p').textContent = 'ZDROWIE NA KOLEJNĄ WALKĘ: ' + n + '/100'; }, n); V.hp[n] = await cut('.survival-summary p', `campaign-survival-hp-${n}.png`, {pad: 4}); }
+    await survival(3, 80, true); await wait(500);
+    V.over = await cut('.survival-summary p', 'campaign-survival-over.png', {pad: 4});
+    V.again = await patch('#campaignStart', 'campaign-survival-again.png', 12);
+    C.survival = V; manifest.screens.campaign = C; save();
   } catch (e) { errors.push('kampania: ' + e.message.split('\n')[0]); }
+
+  // 11. WYZWANIA I REKORDY (trzy karty) oraz ustawienia SURVIVAL (poziom, rekordy).
+  if (!ONLY || ONLY === 'hub') try {
+    await page.goto(BASE + '/', {waitUntil: 'load', timeout: 90000}); await wait(4500);
+    await tap('#go', 3000); await tap('#accountGuest', 1800);
+    if (await vis('#startFilmSkip')) await tap('#startFilmSkip', 1500);
+    for (let i = 0; i < 40 && !(await vis('#modePlay')); i++) await wait(500);
+    await wait(1000);
+    for (let i = 0; i < 20 && (await focused()) !== 'hubMode'; i++) await tap('#modeFollowing', 450);
+    await tap('#modePlay', 3000); await settle();
+    if (!(await vis('#survivalMode'))) throw new Error('brak ekranu wyzwań i rekordów');
+    const chipOf = async scope => ({name: await textStyle(scope + ' .ui-player-chip span'), you: await textStyle(scope + ' .ui-player-chip b')});
+    const H = {};
+    H.background = await full('hub.jpg', ['#challengeHub .ui-player-chip span', '#challengeHub .ui-player-chip b']);
+    H.chip = await chipOf('#challengeHub');
+    H.hits = await buttons('#challengeHub');
+    manifest.screens.hub = H; save();
+    await tap('#survivalMode', 3000); await settle();
+    if (!(await vis('#survivalStart'))) throw new Error('brak ekranu survival');
+    const live = ['#survivalScreen .ui-player-chip span', '#survivalScreen .ui-player-chip b', '#survivalBest', '#survivalBestNote', '#uiOwnSurvival', '#uiOwnSurvivalNote'];
+    const U = {states: {}};
+    // teksty rekordów mierzone na stałej treści (Unity wpisuje własne wartości tą samą czcionką)
+    await page.evaluate(() => { const set = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; }; set('survivalBest', '—'); set('survivalBestNote', 'Brak połączenia. Spróbuj ponownie.'); set('uiOwnSurvival', '—'); set('uiOwnSurvivalNote', 'Brak połączenia.'); });
+    for (const level of ['survival-easy', 'survival-normal', 'survival-hard']) {
+      await page.$eval('#' + level, e => e.click()); await wait(650);
+      await page.evaluate(() => { const set = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; }; set('survivalBest', '—'); set('survivalBestNote', 'Brak połączenia. Spróbuj ponownie.'); set('uiOwnSurvival', '—'); set('uiOwnSurvivalNote', 'Brak połączenia.'); });
+      await wait(150);
+      U.states[level] = await full(`survival-${level}.jpg`, live);
+    }
+    U.text = {best: await textStyle('#survivalBest'), bestNote: await textStyle('#survivalBestNote'), own: await textStyle('#uiOwnSurvival'), ownNote: await textStyle('#uiOwnSurvivalNote')};
+    U.chip = await chipOf('#survivalScreen');
+    U.hits = await buttons('#survivalScreen');
+    await page.$eval('#survival-normal', e => e.click()); await wait(300);
+    manifest.screens.survival = U; save();
+  } catch (e) { errors.push('wyzwania i rekordy: ' + e.message.split('\n')[0]); }
 
   manifest.errors = errors.slice(0, 20);
   save();

@@ -306,15 +306,20 @@ namespace Braxhorn.Arena
             var kicker=draw?"WYRÓWNANA WALKA":match.Winner==0?"WYGRYWASZ":"WYGRYWA PRZECIWNIK";
             if(campaign!=null&&campaign.Finished&&campaign.Champion==campaign.Player)kicker=campaign.Mode=="arcade"?"ARCADE UKOŃCZONE":"MISTRZ TURNIEJU";
             var next=campaign!=null?(campaign.Mode=="tournament"?"bracket":campaign.Finished?"summary":"next"):survival!=null?(survival.Finished?"survivalResult":"survivalNext"):null;
+            // survival: plakietka „SURVIVAL · ZWYCIĘSTWA n”
+            var survivalKickers=page["survivalKickers"] as JArray;
+            if(survival!=null&&survivalKickers!=null&&survivalKickers.Count>0)
+                return OriginalResultShow(draw?null:champion,null,match.PlayerWins+" : "+match.OpponentWins,(Display(playerId)+" — "+Display(opponentId)).ToUpperInvariant(),next,survivalKickers[Mathf.Clamp(survival.Score,0,survivalKickers.Count-1)]);
             return OriginalResultShow(draw?null:champion,kicker,match.PlayerWins+" : "+match.OpponentWins,(Display(playerId)+" — "+Display(opponentId)).ToUpperInvariant(),next);
         }
-        bool OriginalResultShow(string champion,string kicker,string score,string names,string next)
+        bool OriginalResultShow(string champion,string kicker,string score,string names,string next,JToken kickerItem=null)
         {
             var page=skin.Page("fight")?["result"];if(page==null)return false;
             var file=champion==null?(string)page["draw"]:(string)page["champions"]?[champion];if(file==null)return false;
             skin.Show("result",file,()=>
             {
-                if(page["kickers"]?[kicker]!=null)skin.Sprite("Plakietka",page["kickers"][kicker]);
+                if(kickerItem!=null)skin.Sprite("Plakietka",kickerItem);
+                else if(kicker!=null&&page["kickers"]?[kicker]!=null)skin.Sprite("Plakietka",page["kickers"][kicker]);
                 if(page["scores"]?[score]!=null)skin.Sprite("Wynik",page["scores"][score]);
                 var style=page["names"];
                 if(style!=null){var text=skin.Label("Zawodnicy",style["rect"],style,TextAnchor.MiddleLeft);text.horizontalOverflow=HorizontalWrapMode.Overflow;text.text=names;}
@@ -325,6 +330,7 @@ namespace Braxhorn.Arena
                     if(loading)return;menuAudio?.Cue(true);
                     // w arcade i turnieju „DALEJ → / DRABINKA →” otwiera planszę kampanii (jak campaignBoard w oryginale)
                     if(campaign!=null&&CampaignBoardReady(campaign.Mode)){CampaignBoard(campaign);return;}
+                    if(survival!=null&&CampaignBoardReady("survival")){SurvivalBoard();return;}
                     skin.Freeze();ContinueSession();
                 });
                 skin.Hit("Wybór zawodnika",hits?["returnSelection"]?["rect"],()=>{if(loading)return;menuAudio?.Cue();ShowSelection();ShowMenuPage(menuRoster);});

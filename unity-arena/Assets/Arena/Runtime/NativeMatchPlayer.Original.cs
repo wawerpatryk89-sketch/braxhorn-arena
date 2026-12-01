@@ -45,6 +45,7 @@ namespace Braxhorn.Arena
             if(page==menuModes){OriginalModes();return true;}
             if(page==menuRoster&&skin.Page("roster")!=null){OriginalRoster();return true;}
             if(page==menuArena&&skin.Page("arena")!=null){OriginalArena();return true;}
+            if(page==menuHub&&skin.Page("hub")!=null&&!hubLegacy){OriginalHub();return true;}
             return false;
         }
         void LeaveIntegrationPages()
@@ -221,6 +222,8 @@ namespace Braxhorn.Arena
                 case "hud":TogglePause();break;
                 case "result":ShowSelection();ShowMenuPage(menuRoster);break;
                 case "campaign":ShowSelection();ShowMenuPage(menuRoster);break;
+                case "hub":OriginalModes();break;
+                case "survival":OriginalHub();break;
                 case "login":OriginalTitle();break;
                 case "modes":OriginalTitle();break;
                 case "film":cinema.Skip();break;
@@ -233,6 +236,7 @@ namespace Braxhorn.Arena
         void BackFromRoster()
         {
             if(!OriginalReady){ShowMenuPage(menuTitle);return;}
+            if(Modes[modeIndex]=="survival"&&skin.Page("survival")!=null){OriginalSurvival();return;}
             if(OriginalModeIds.ContainsKey(settingsMode)&&Modes[modeIndex]==OriginalModeIds[settingsMode])OriginalSettings(settingsMode);else OriginalModes();
         }
 
