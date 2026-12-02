@@ -25,6 +25,9 @@ namespace Braxhorn.Arena
         public bool Duck => !muted&&announcer&&announcer.isPlaying;
         public bool Muted => muted;
         public Action<string,float,float,string> NetworkSound;
+        // Podgląd w CI (bez karty dźwiękowej): zapis odpalonych dźwięków, żeby dołożyć je do filmu (klucz, plik, głośność, wysokość).
+        public static Action<string,string,float,float> PreviewSound;
+        readonly Dictionary<string,string> soundFiles=new Dictionary<string,string>();
 
         AudioSource Source(string label)
         {var obj=new GameObject(label);obj.transform.SetParent(transform,false);var s=obj.AddComponent<AudioSource>();s.playOnAwake=false;s.spatialBlend=0;return s;}
@@ -39,7 +42,7 @@ namespace Braxhorn.Arena
                 {
                     request.timeout=15;yield return request.SendWebRequest();if(disposed)yield break;
                     if(request.result!=UnityWebRequest.Result.Success){Error="Nie można odczytać nagrania: "+entry.Key;yield break;}
-                    var clip=DownloadHandlerAudioClip.GetContent(request);clip.name=entry.Key;clips.Add(entry.Key,clip);
+                    var clip=DownloadHandlerAudioClip.GetContent(request);clip.name=entry.Key;clips.Add(entry.Key,clip);soundFiles[entry.Key]=entry.Value;
                 }
             }
             Ready=true;Error=null;
@@ -82,6 +85,7 @@ namespace Braxhorn.Arena
         bool Play(string key,float volume,float pitch=1,AudioSource channel=null,bool remote=false)
         {
             if(paused||key==null||!clips.TryGetValue(key,out var clip))return false;
+            PreviewSound?.Invoke(key,soundFiles.TryGetValue(key,out var file)?file:null,Mathf.Clamp01(volume),Mathf.Clamp(pitch,.75f,1.25f));
             if(!remote&&key!="three"&&key!="two"&&key!="one"&&key!="fight"&&key!="gong")NetworkSound?.Invoke(key,Mathf.Clamp01(volume),Mathf.Clamp(pitch,.75f,1.25f),channel&&channel==fighterVoices[0]?"fighter-0":channel&&channel==fighterVoices[1]?"fighter-1":null);
             if(muted)return NetworkSound!=null&&!remote;
             var source=channel?channel:pool.FirstOrDefault(s=>!s.isPlaying);

@@ -181,19 +181,22 @@ namespace Braxhorn.Arena
                 {
                     previewStepMs=1000/30d;previewHits=0;
                     fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);yield return null;
+                    var sounds=new System.Collections.Generic.List<string>();var soundFrame=0;
+                    NativeFightAudio.PreviewSound=(k,f,v,p)=>sounds.Add(who+";"+soundFrame+";"+k+";"+f+";"+v.ToString(System.Globalization.CultureInfo.InvariantCulture)+";"+p.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     if(match.Press(0,Braxhorn.Arena.Domain.FightButton.Combo))
                     {
                         var frame=0;var after=0;
                         // nagrywaj do końca rzutu kończącego serię i jeszcze 2 s (wstrząs, kurz, wstawanie)
                         while(frame<420&&after<60)
                         {
-                            yield return PreviewShot("fx-"+who+"-"+(frame++).ToString("D3"));
+                            yield return PreviewShot("fx-"+who+"-"+(frame++).ToString("D3"));soundFrame=frame;
                             var busy=match.Player.ActionId=="COMBO"||match.Player.ComboApproach||match.ComboFinishing||match.Opponent.DownPhase!=null||match.Opponent.Height>0;
                             if(!busy)after++;yield return null;
                         }
                         previewReport.Add(who+";COMBO Z EFEKTEM;klatki="+frame+";trafienia="+previewHits+";rywal_x_koniec="+(match.Opponent.X/match.Width).ToString("0.000",System.Globalization.CultureInfo.InvariantCulture));
                     }
                     else previewReport.Add(who+";COMBO Z EFEKTEM;nie ruszyło");
+                    NativeFightAudio.PreviewSound=null;File.AppendAllLines(Path.Combine(previewDirectory,"dzwieki.csv"),sounds);
                     previewStepMs=0;
                     yield return FightPreviewUntil(()=>FightPreviewFree,10);
                 }
