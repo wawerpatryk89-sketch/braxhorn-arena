@@ -16,7 +16,7 @@ namespace Braxhorn.Arena
     public sealed partial class NativeMatchPlayer
     {
         const float CssHeight=412;
-        sealed class StageShake {public float strength,duration,elapsed,cover;public int direction;public bool ground,opening,finisher;}
+        sealed class StageShake {public float strength,duration,elapsed,cover,flash;public int direction;public bool ground,opening,finisher;}
         StageShake stageShake;
         float comboFrameMs=16,comboFxClock;
         static readonly int FocusId=Shader.PropertyToID("_BraxFocus"),OpeningId=Shader.PropertyToID("_BraxOpening");
@@ -48,7 +48,9 @@ namespace Braxhorn.Arena
             var decay=e.opening?(u<.18f?1-.2f*u/.18f:u<.7f?.8f-.25f*(u-.18f)/.52f:.55f*Mathf.Pow((1-u)/.3f,2)):Mathf.Pow(1-u,1.5f);
             var x=(e.opening?e.direction*Mathf.Cos(e.elapsed*Mathf.PI*.022f):Mathf.Sin(u*Mathf.PI*4))*e.strength*decay*(e.ground?.55f:1);
             var y=Mathf.Sin(e.opening?e.elapsed*Mathf.PI*.016f:u*Mathf.PI*6)*e.strength*(e.ground?.85f:e.opening?.48f:.55f)*decay;
-            PresentStage(x,y,e.cover,e.opening,e.opening?(u<.7f?1:Mathf.Max(0,(1-u)/.3f)):0);
+            // flash: finisher (prośba właściciela 2.12 17:10) - przy uderzeniu o ziemię arena na chwilę ciemnieje i rozmywa się jak przy otwarciu
+            var flash=e.flash>0?Mathf.Pow(Mathf.Max(0,1-e.elapsed/e.flash),2):0;
+            PresentStage(x,y,e.cover,e.opening||flash>0,e.opening?(u<.7f?1:Mathf.Max(0,(1-u)/.3f)):flash);
             if(e.elapsed>=e.duration){stageShake=null;PresentStage(0,0,1,false,0);}
         }
         // presentScreenShake: translate3d(x,y) scale(cover) całej sceny walki wokół środka; interfejs (osobne płótna) stoi.
@@ -75,12 +77,12 @@ namespace Braxhorn.Arena
                 {
                     var ground=(e.Group&1)!=0;var comboFinish=(e.Group&2)!=0;
                     if(comboFinish&&!ComboImpactEnabled(a))break;
+                    if(comboFinish&&ground){FinisherAccent(e.Point,a.Face);break;}
                     ComboImpactShake(ground?(comboFinish?22:9):5,ground?220:150,comboFinish,a.Face,ground,false,comboFinish);
-                    if(comboFinish&&ground)GroundDust(e.Point);
                     break;
                 }
                 case "fx:comboLanding": // comboLandingImpact
-                    ComboImpactShake(23,220,true,a.Face,true,false,true);GroundDust(e.Point);
+                    FinisherAccent(e.Point,a.Face);
                     break;
                 case "fx:hit": // contactFeedback + damage() dla zwykłych ciosów
                     ComboImpactShake(5,140);
@@ -109,14 +111,28 @@ namespace Braxhorn.Arena
         }
         float WorldPerLogical=>3.25f/640/(float)match.Scale;
         float LogicalPerCss=>ArenaPxHeight/CssHeight;
-        void GroundDust(Point2 point)
+        // Finisher (właściciel 2.12 17:10: „efekt przy finisherze”), dodatek do oryginału bez zmiany czasów:
+        // wstrząs ziemi tak silny jak otwarcie, ale krótszy i bardziej w pionie; arena na 0,45 s ciemnieje i rozmywa się;
+        // większy kurz; wibracja telefonu.
+        void FinisherAccent(Point2 point,int direction)
+        {
+            var h=ArenaPxHeight;var w=ArenaPxWidth;var scale=Mathf.Clamp(h/500,.65f,1.5f);
+            var e=new StageShake{strength=32*scale,duration=600,ground=true,finisher=true,direction=direction,flash=450};
+            e.cover=1+2*Mathf.Max((e.strength+1)/w,(e.strength*.85f+1)/h);
+            stageShake=e;
+            GroundDust(point,1.7f);
+            #if UNITY_ANDROID || UNITY_IOS
+            if(!fightAudio||!fightAudio.Muted)Handheld.Vibrate();
+            #endif
+        }
+        void GroundDust(Point2 point,float size=1)
         {
             var w=WorldPerLogical;var css=LogicalPerCss*w;
             var at=new Vector3((float)((point.X-match.Width/2)*w),(float)((match.Floor-point.Y)*w)+5*css,1.5f);
             for(var i=0;i<8;i++)
             {
                 var side=i%2==1?1:-1;
-                comboDust.Add(new DustPuff{at=at,born=comboFxClock,duration=550+i*25,width=(28+(i%3)*12)*css,dx=side*(60+i*13)*css,dy=(15+(i%3)*10)*css});
+                comboDust.Add(new DustPuff{at=at,born=comboFxClock,duration=550+i*25,width=(28+(i%3)*12)*css*size,dx=side*(60+i*13)*css*Mathf.Sqrt(size),dy=(15+(i%3)*10)*css*Mathf.Sqrt(size)});
             }
         }
         // CSS ease-out = cubic-bezier(0,0,.58,1)
