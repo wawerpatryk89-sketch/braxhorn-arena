@@ -1,0 +1,24 @@
+{
+  "name": "Arena.Tests",
+  "rootNamespace": "Braxhorn.Arena.Tests",
+  "references": [
+    "Arena.Runtime",
+    "Arena.Editor",
+    "Arena.Domain",
+    "Unity.Newtonsoft.Json",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll",
+    "Newtonsoft.Json.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ]
+}

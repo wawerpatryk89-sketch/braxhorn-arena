@@ -1,0 +1,45 @@
+name: Arena - wzorzec interfejsu z oryginalnej gry v271 (zrzuty, bez Unity)
+
+# Tylko ogląda oryginalną grę właściciela pod jego adresem i robi zrzuty
+# każdego ekranu w poziomie telefonu + kopię wyglądu (HTML/CSS/JS/czcionki/grafiki UI).
+# Nie buduje APK, nie zmienia gry, nie używa licencji Unity.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/arena-unity6-migration-20261102']
+    paths: ['unity-tools/ui-reference/**', '.github/workflows/arena-v271-ui-reference.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          sparse-checkout: unity-tools/ui-reference
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Playwright
+        working-directory: unity-tools/ui-reference
+        run: |
+          npm init -y >/dev/null
+          npm i --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Zrzuty ekranów oryginału
+        working-directory: unity-tools/ui-reference
+        env:
+          FIGHT_ONLY: '1'
+        run: node capture-v271.mjs "$GITHUB_WORKSPACE/v271-ui"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arena-v271-ui-reference-${{ github.run_id }}
+          path: v271-ui/
+          if-no-files-found: error
+          retention-days: 30
