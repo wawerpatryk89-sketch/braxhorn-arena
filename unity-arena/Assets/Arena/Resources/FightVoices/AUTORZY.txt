@@ -1,0 +1,16 @@
+Głosy trafionych w combo (Braxhorn Arena, 2.12.2026). Pliki przycięte, odszumione z ciszy i wyrównane głośnością.
+
+grunt-male-1..4, grunt-male-fall
+  Źródło: "damage sounds male audio pack", autor: VoiceBosch
+  https://opengameart.org/content/damage-sounds-male-audio-pack
+  Licencja: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+  Użyte pliki: 07, 16, 15, 11, 04 (._damage_grunt_male.wav)
+
+grunt-female-1..4, grunt-female-fall
+  Źródło: "female gruntwork 1", autor: PlumpDev
+  https://opengameart.org/content/female-gruntwork-1
+  Licencja: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+  Użyte fragmenty pliku FEMALE_Gruntwork_1.mp3: 24, 36, 34, 25, 7 (kolejność wycinków między ciszami)
+
+Zmienione wersje tych nagrań udostępniamy na tej samej licencji CC BY-SA 4.0.
+Autorów trzeba wymienić w napisach gry.

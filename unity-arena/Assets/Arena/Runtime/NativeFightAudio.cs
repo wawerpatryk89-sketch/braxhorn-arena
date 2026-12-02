@@ -45,6 +45,7 @@ namespace Braxhorn.Arena
                     var clip=DownloadHandlerAudioClip.GetContent(request);clip.name=entry.Key;clips.Add(entry.Key,clip);soundFiles[entry.Key]=entry.Value;
                 }
             }
+            foreach(var clip in Resources.LoadAll<AudioClip>("FightVoices"))if(clip&&!clips.ContainsKey(clip.name)){clips.Add(clip.name,clip);soundFiles[clip.name]="FightVoices/"+clip.name+".wav";}
             Ready=true;Error=null;
         }
         public void Consume(MatchEvent e,ArenaMatch match,ArenaMediaEntry arena)
@@ -54,7 +55,10 @@ namespace Braxhorn.Arena
             {Play(e.Kind,.94f,1,announcer);if(e.Kind=="fight")Play("gong",.5f);return;}
             if(e.Kind=="step"){Play("step",.17f,UnityEngine.Random.Range(.98f,1.02f));return;}
             if(e.Kind=="land"){Play("land",.48f);return;}
-            // Krzyki trafionych wyłączone całkowicie - decyzja właściciela 2.12 19:59 („mają być wywalone”).
+            // Głosy trafionych tylko w combo (oryginał: vocal tylko w comboContactAccent i w rzucie kończącym serię; właściciel 18:59).
+            // Stare nagrania wyrzucone (właściciel 19:59), nowe: Resources/FightVoices (AUTORZY.txt).
+            if(e.Kind=="fx:comboContact"){if(e.Target>=0)Hurt(e.Target,match.Fighter(e.Target).Configuration.Character,Time.realtimeSinceStartupAsDouble*1000,false);return;}
+            if(e.Kind=="fx:package"){if(e.Target>=0&&(e.Group&2)!=0)Hurt(e.Target,match.Fighter(e.Target).Configuration.Character,Time.realtimeSinceStartupAsDouble*1000,(e.Group&1)!=0);return;}
             if(e.Kind.StartsWith("fx:",System.StringComparison.Ordinal))return;
             var config=match.Fighter(e.Actor).Configuration;
             if(!config.Has(e.Action))return;
@@ -77,9 +81,11 @@ namespace Braxhorn.Arena
         void Hurt(int side,string character,double time,bool fall)
         {
             if(time-hurtTime[side]<(fall?240:180))return;
+            // bez przesuwania wysokości per zawodnik (brzmiało jak z kreskówki) - tylko lekka naturalna zmienność
             var female=character=="NYXA"||character=="VEXA"||character=="NINA";
-            var pitch=character switch {"BRAX"=>.97f,"NYXA"=>.92f,"VEXA"=>1.02f,"KROV"=>.86f,"NINA"=>1.06f,"DANNY"=>1.08f,"BEAR"=>.82f,"DEMON"=>.89f,_=>.97f};
-            var kind=fall?1:0;var n=hurtCount[side,kind];if(Play("vocal-"+(female?"female":"male")+"-hurt-"+(n%3+1),fall?.8f:.76f,pitch+(n%3-1)*.015f,fighterVoices[side])){hurtCount[side,kind]++;hurtTime[side]=time;}
+            var kind=fall?1:0;var n=hurtCount[side,kind];
+            var key="grunt-"+(female?"female":"male")+"-"+(fall?"fall":(n%4+1).ToString());
+            if(Play(key,fall?.8f:.76f,1+(n%3-1)*.02f,fighterVoices[side])){hurtCount[side,kind]++;hurtTime[side]=time;}
         }
         bool Play(string key,float volume,float pitch=1,AudioSource channel=null,bool remote=false)
         {
