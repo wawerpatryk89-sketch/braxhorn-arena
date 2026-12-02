@@ -151,10 +151,11 @@ namespace Braxhorn.Arena
         // (nazwa, odcień akcentu 0-1, nasycenie akcentu ×, jasność akcentu ×, kolor materiału, siła, rozjaśnienie)
         // metal: złoto jako prawdziwy metal z połyskiem (mapa metal/gładkość), żeby wyglądało premium, a nie jak żółta farba
         static readonly (string name,float hue,float sat,float val,Color baseColour,float amount,float lift,float metal)[] PreviewKitList={
-            ("czerwono-zloty",.12f,.9f,1.25f,new Color(.42f,.04f,.05f),1,0,.95f),
-            ("bialo-niebieski",.6f,1.1f,1,new Color(.62f,.64f,.68f),1,.35f,0),
-            ("czarno-zloty",.12f,.9f,1.3f,new Color(0,0,0),0,0,.95f),
-            ("granat-pomarancz",.07f,1.1f,1.1f,new Color(.05f,.09f,.3f),1,0,0)};
+            // przebieg 15: złoto metal ,5 (przy ,95 w ciemnej arenie wyszło oliwkowe), odcień ,13 i mniej nasycony = złoto, nie żółć
+            ("czerwono-zloty",.13f,.75f,1.25f,new Color(.78f,.06f,.08f),1,0,.5f),
+            ("bialo-niebieski",.6f,1.1f,1,new Color(.92f,.92f,.94f),1,0,0),
+            ("czarno-zloty",.13f,.75f,1.3f,new Color(0,0,0),0,0,.5f),
+            ("granat-pomarancz",.07f,1.1f,1.1f,new Color(.1f,.17f,.55f),1,0,0)};
         IEnumerator PreviewKits(string who)
         {
             var shader=Resources.Load<Shader>("ComboFx/KitRecolor");var actor=actors[0];
@@ -175,7 +176,7 @@ namespace Braxhorn.Arena
                     {
                         if(kit.metal>0)
                         {
-                            blit.SetTexture("_ColorTex",tex);blit.SetFloat("_AccentMetal",kit.metal);blit.SetFloat("_AccentGloss",.78f);
+                            blit.SetTexture("_ColorTex",tex);blit.SetFloat("_AccentMetal",kit.metal);blit.SetFloat("_AccentGloss",.7f);
                             var mt=new RenderTexture(metal.width,metal.height,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear){useMipMap=true,autoGenerateMips=true};
                             Graphics.Blit(metal,mt,blit,1);mat.SetTexture("_MetallicGlossMap",mt);made.Add(mt);
                         }

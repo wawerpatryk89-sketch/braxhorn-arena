@@ -28,7 +28,9 @@ Shader "Hidden/Braxhorn/Kit Recolor"
                 c=lerp(c,recol,accent);
                 // ciemny, mało nasycony materiał (czarny strój); skóra (ciepła, nasycona) zostaje
                 float base=(1-smoothstep(.18,.3,h.y))*(1-smoothstep(.3,.45,h.z))*(1-accent)*_Base.a;
-                float3 tinted=_Base.rgb*(.35+1.6*h.z)+_BaseLift*h.z;
+                // przebieg 14: (.35+1.6v) dawało ~0,4 koloru - przy ciemnym oświetleniu walki czerwień wyszła bura, biel szara.
+                // Teraz prawie pełny kolor, fałdy materiału zostają (v czarnego materiału ok. 0,03-0,15).
+                float3 tinted=_Base.rgb*(.7+2.5*h.z)+_BaseLift*h.z;
                 c=lerp(c,saturate(tinted),base);
                 #ifndef UNITY_COLORSPACE_GAMMA
                 c=GammaToLinearSpace(c);
