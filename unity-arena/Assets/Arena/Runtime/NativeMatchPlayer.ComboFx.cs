@@ -16,7 +16,13 @@ namespace Braxhorn.Arena
         public static bool ComboFxEnabled;
         struct ComboBurst {public Vector3 at;public float born,life,size,wide;public Color colour;}
         readonly List<ComboBurst> comboBursts=new List<ComboBurst>();
-        Material comboBurstMaterial;MaterialPropertyBlock comboBlock;Mesh comboQuad;
+        Material comboBurstMaterial,comboSmokeMaterial;MaterialPropertyBlock comboBlock;Mesh comboQuad;
+        // Smuga mgły za ciosem (właściciel 2.12 04:21): kłęby wzdłuż drogi szybko poruszającej się dłoni albo stopy atakującego.
+        struct ComboPuff {public Vector3 at,drift;public float born,life,size,seed;}
+        readonly List<ComboPuff> comboPuffs=new List<ComboPuff>();
+        readonly Transform[][] comboLimbs=new Transform[2][];readonly Vector3[][] comboLimbLast=new Vector3[2][];readonly GameObject[] comboLimbOwner=new GameObject[2];
+        static readonly string[] ComboLimbNames={"LeftHand","RightHand","LeftFoot","RightFoot"};
+        static readonly int ComboSeedId=Shader.PropertyToID("_Seed");
         float comboFocus,comboShake,comboQuake,comboFocusHold,comboContextUntil,comboClock,comboFrameMs=16;
         int comboOwner=-1;
         // Zatrzymanie klatki przy trafieniu (właściciel 2.12 04:18: „każde uderzenie zatrzymanie klatki… efekt wstrząśnięcia”).
@@ -34,14 +40,14 @@ namespace Braxhorn.Arena
         void ComboFxReset()
         {
             comboFocus=comboShake=comboQuake=comboFocusHold=comboContextUntil=0;comboOwner=-1;comboHitStop=0;comboBursts.Clear();
-            comboLift[0]=comboLift[1]=0;Shader.SetGlobalFloat(ComboFocusId,0);
+            comboLift[0]=comboLift[1]=0;comboPuffs.Clear();comboLimbOwner[0]=comboLimbOwner[1]=null;Shader.SetGlobalFloat(ComboFocusId,0);
         }
         bool ComboFxReady()
         {
             if(comboBurstMaterial)return true;
-            var burst=Resources.Load<Shader>("ComboFx/ComboBurst");
-            if(!burst||!burst.isSupported)return false;
-            comboBurstMaterial=new Material(burst);comboBlock=new MaterialPropertyBlock();
+            var burst=Resources.Load<Shader>("ComboFx/ComboBurst");var smoke=Resources.Load<Shader>("ComboFx/ComboSmoke");
+            if(!burst||!burst.isSupported||!smoke||!smoke.isSupported)return false;
+            comboBurstMaterial=new Material(burst);comboSmokeMaterial=new Material(smoke);comboBlock=new MaterialPropertyBlock();
             comboQuad=new Mesh{name="Combo burst quad",vertices=new[]{new Vector3(-.5f,-.5f),new Vector3(.5f,-.5f),new Vector3(.5f,.5f),new Vector3(-.5f,.5f)},
                 uv=new[]{new Vector2(0,0),new Vector2(1,0),new Vector2(1,1),new Vector2(0,1)},triangles=new[]{0,2,1,0,3,2}};
             return true;
@@ -81,11 +87,39 @@ namespace Braxhorn.Arena
             ComboFxBurst(ground,1,.45f,ComboDust,3.2f);
             ComboFxBurst(ground,1,.55f,ComboDust*.6f,4.6f,.07f);
         }
+        void ComboFxTrail(int side,bool on)
+        {
+            var actor=actors[side];if(!actor)return;
+            if(comboLimbOwner[side]!=actor)
+            {
+                comboLimbOwner[side]=actor;comboLimbs[side]=new Transform[ComboLimbNames.Length];comboLimbLast[side]=new Vector3[ComboLimbNames.Length];
+                foreach(var t in actor.GetComponentsInChildren<Transform>(true))
+                    for(var n=0;n<ComboLimbNames.Length;n++)
+                        if(comboLimbs[side][n]==null&&t.name.EndsWith(ComboLimbNames[n],StringComparison.OrdinalIgnoreCase))comboLimbs[side][n]=t;
+                for(var n=0;n<ComboLimbNames.Length;n++)if(comboLimbs[side][n])comboLimbLast[side][n]=comboLimbs[side][n].position;
+            }
+            var dt=Mathf.Max(1e-4f,comboFrameMs/1000);
+            for(var n=0;n<ComboLimbNames.Length;n++)
+            {
+                var limb=comboLimbs[side][n];if(!limb)continue;
+                var now=limb.position;var last=comboLimbLast[side][n];comboLimbLast[side][n]=now;
+                if(!on||comboPuffs.Count>=140)continue;
+                var travel=(now-last).magnitude;if(travel/dt<5f)continue; // tylko szybki ruch ciosu
+                var steps=Mathf.Clamp(Mathf.CeilToInt(travel/.09f),1,6);
+                for(var j=0;j<steps;j++)
+                {
+                    var at=Vector3.Lerp(last,now,(j+.5f)/steps);at.z=.4f; // za zawodnikami - mgła nie zasłania twarzy
+                    var seed=(comboPuffs.Count*7.31f+n*3.1f+comboClock*13)%100;
+                    comboPuffs.Add(new ComboPuff{at=at,drift=new Vector3((Mathf.Repeat(seed,1)-.5f)*.3f,.25f,0),born=comboClock-j*dt/steps,life=.5f,size=.16f+Mathf.Min(.14f,travel*.25f),seed=seed});
+                }
+            }
+        }
         void ComboFxTick()
         {
             var dt=Mathf.Clamp(comboFrameMs/1000,0,.05f);comboClock+=dt;
             if(match==null||!ComboFxEnabled||!ComboFxReady()){if(comboFocus>0)ComboFxReset();return;}
             var active=false;for(var i=0;i<2;i++)if(match.Fighter(i).ActionId=="COMBO"||match.Fighter(i).ComboApproach)active=true;
+            for(var i=0;i<2;i++)ComboFxTrail(i,match.Fighter(i).ActionId=="COMBO"&&dt>0);
             active&=match.Phase==MatchPhase.Fighting;
             var focused=active||comboClock<comboFocusHold;
             comboFocus=Mathf.MoveTowards(comboFocus,focused?1:0,dt/(focused?.18f:.45f));
@@ -105,6 +139,14 @@ namespace Braxhorn.Arena
                 comboBlock.Clear();comboBlock.SetColor(ComboColourId,burst.colour);comboBlock.SetFloat(ComboPhaseId,age/burst.life);
                 var scale=burst.wide>0?new Vector3(burst.wide,burst.wide*.18f,1):Vector3.one*burst.size;
                 Graphics.DrawMesh(comboQuad,Matrix4x4.TRS(burst.at,Quaternion.identity,scale),comboBurstMaterial,layer,matchCamera,0,comboBlock,false,false);
+            }
+            for(var b=comboPuffs.Count-1;b>=0;b--)
+            {
+                var puff=comboPuffs[b];var age=comboClock-puff.born;
+                if(age>puff.life){comboPuffs.RemoveAt(b);continue;}
+                var k=age/puff.life;comboBlock.Clear();comboBlock.SetColor(ComboColourId,new Color(.86f,.88f,.9f,.55f));comboBlock.SetFloat(ComboPhaseId,k);comboBlock.SetFloat(ComboSeedId,puff.seed);
+                var size=puff.size*(1+k*1.6f);
+                Graphics.DrawMesh(comboQuad,Matrix4x4.TRS(puff.at+puff.drift*age,Quaternion.Euler(0,0,puff.seed*57),Vector3.one*size),comboSmokeMaterial,layer,matchCamera,0,comboBlock,false,false);
             }
             comboShake=Mathf.MoveTowards(comboShake,0,dt*3.6f);comboQuake=Mathf.MoveTowards(comboQuake,0,dt/.7f);
             var home=new Vector3(0,(float)(match.Floor-match.Height/2)*(3.25f/640/(float)match.Scale),-8);
