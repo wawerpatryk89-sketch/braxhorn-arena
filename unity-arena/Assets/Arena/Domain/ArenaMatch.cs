@@ -440,7 +440,7 @@ namespace Braxhorn.Arena.Domain
             }
             if (combo) a.CleanComboGroups.Add(e.Hit.Group);
             if (z.Hp <= 0) Down(z, "KO");
-            else if (launch && z.Configuration.Has("FLY") && e.Action.Source["pairedFinisher"] == null) Launch(z);
+            else if (launch && z.Configuration.Has("FLY") && e.Action.Source["pairedFinisher"] == null) Launch(z, combo && finisher && ComboDrive > 0);
             else
             {
                 var tier = push || e.Hit.Damage >= 13 ? 3 : e.Hit.Damage >= 9 ? 2 : 1;
@@ -500,11 +500,12 @@ namespace Braxhorn.Arena.Domain
             f.DownPhase = phase; f.Height = f.StunMs = f.PushMs = 0; f.Buffered = null; f.Pressure.Reset();
             Start(f, f.Configuration.Has(phase) ? phase : "FALL", true);
         }
-        void Launch(MatchFighter f)
+        // far: kończący cios SUPER COMBO (propozycja) - rywal odlatuje aż pod ścianę areny.
+        void Launch(MatchFighter f, bool far = false)
         {
             Down(f, "FLY"); var seconds = f.Clock.RemainingMs(i => Tempo(f, i)) / 1000;
             var natural = f.Face * f.Action.RootTravel * Scale * f.Action.Scale; var direction = -f.Face;
-            var limits = Limits(f); var destination = Clamp(f.X + direction * WorldHeight * 2.5, limits.min, limits.max);
+            var limits = Limits(f); var destination = far ? (direction > 0 ? limits.max : limits.min) : Clamp(f.X + direction * WorldHeight * 2.5, limits.min, limits.max);
             f.PushMs = seconds * 1000; f.PushSpeed = direction * Math.Max(0, (destination - f.X - natural) * direction) / seconds;
         }
         void AdvanceDown(MatchFighter f)
