@@ -62,8 +62,12 @@ namespace Braxhorn.Arena.Editor
 
         // Podgląd interfejsu w CI: szybki gracz Linux (Mono), bez postaci i bez APK.
         // Uruchamiany z "-arena-ui-preview <katalog>" zapisuje zrzuty ekranów (NativeMatchPlayer.Preview).
-        public static void LinuxUiPreview()
+        public static void LinuxUiPreview(){LinuxPreview(false);}
+        // Podgląd WALKI w CI: ten sam gracz Linux, ale z zaimportowanymi zawodnikami ("-arena-fight-preview <katalog>").
+        public static void LinuxFightPreview(){LinuxPreview(true);}
+        static void LinuxPreview(bool fighters)
         {
+            if(fighters)NativeFighterImporter.ImportAll();
             CreateCombatScene();
             PlayerSettings.companyName = "Braxhorn";
             PlayerSettings.productName = "Braxhorn Arena UI Preview";
@@ -94,8 +98,8 @@ namespace Braxhorn.Arena.Editor
             camera.orthographic=true;camera.orthographicSize=2;camera.transform.position=new Vector3(0,1,-8);
             camera.nearClipPlane=.1f;camera.farClipPlane=30;camera.clearFlags=CameraClearFlags.SolidColor;
             camera.backgroundColor=new Color(.04f,.05f,.07f);camera.tag="MainCamera";camera.gameObject.AddComponent<AudioListener>();
-            CreateFighterLighting();
-            var player=new GameObject("Native match").AddComponent<NativeMatchPlayer>();player.matchCamera=camera;
+            var studio=CreateFighterLighting();
+            var player=new GameObject("Native match").AddComponent<NativeMatchPlayer>();player.matchCamera=camera;player.studioReflection=studio;
             player.arenaMediaShader=AssetDatabase.LoadAssetAtPath<Shader>("Assets/Arena/Shaders/OriginalArenaMedia.shader");
             player.bloodShader=AssetDatabase.LoadAssetAtPath<Shader>("Assets/Arena/Shaders/OriginalBlood.shader");
             if(!player.arenaMediaShader||!player.bloodShader||!AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/Arena/Resources/ArenaMediaCatalog.json"))throw new BuildFailedException("Native media export or shader is missing.");
@@ -104,26 +108,59 @@ namespace Braxhorn.Arena.Editor
             AssetDatabase.SaveAssets();
         }
 
-        static void CreateFighterLighting()
+        // Światło, odbicia i mapowanie tonów zawodników jak w oryginale v271 - wartości w FighterLook.
+        static Cubemap CreateFighterLighting()
         {
-            // Shared by review and arena. Video backgrounds are unlit.
-            // These are initial studio values, not a verified Tripo calibration.
-            RenderSettings.ambientMode=AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor=new Color(.30f,.32f,.36f);
-            RenderSettings.ambientEquatorColor=new Color(.18f,.19f,.20f);
-            RenderSettings.ambientGroundColor=new Color(.10f,.09f,.08f);
+            GraphicsSettings.lightsUseLinearIntensity=true;
+            foreach(var name in new[]{FighterLook.Key,FighterLook.Fill,FighterLook.Rim})
+            {var light=new GameObject(name).AddComponent<Light>();light.type=LightType.Directional;}
             QualitySettings.pixelLightCount=Mathf.Max(3,QualitySettings.pixelLightCount);
-            void Add(string name,Vector3 angles,Color colour,float intensity,bool shadows)
+            var studio=StudioReflection();
+            FighterLook.Apply(true,studio);
+            return studio;
+        }
+
+        // Studio odbić z oryginału (fighter-source.js): tło 0,18 i trzy jasne panele zwrócone do punktu (0,1,0).
+        // Współrzędne three.js; oś Z odwracamy przy zapisie kierunku (Unity patrzy w +Z).
+        static Cubemap StudioReflection()
+        {
+            const string path="Assets/Arena/Generated/StudioReflection.cubemap";
+            Directory.CreateDirectory("Assets/Arena/Generated");
+            const int size=64;
+            var cube=new Cubemap(size,TextureFormat.RGBAHalf,true){name="Studio reflection (v271)",filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};
+            var panels=new[]{new[]{-3f,3,4,3,4,3},new[]{4f,2,1,2,3,1.5f},new[]{0f,4,-3,3,2,2}};
+            var faces=new[]{CubemapFace.PositiveX,CubemapFace.NegativeX,CubemapFace.PositiveY,CubemapFace.NegativeY,CubemapFace.PositiveZ,CubemapFace.NegativeZ};
+            foreach(var face in faces)
             {
-                var light=new GameObject(name).AddComponent<Light>();light.enabled=true;
-                light.type=LightType.Directional;light.renderMode=LightRenderMode.ForcePixel;
-                light.color=colour;light.intensity=intensity;light.transform.rotation=Quaternion.Euler(angles);
-                light.shadows=shadows?LightShadows.Soft:LightShadows.None;
-                light.shadowStrength=.65f;light.shadowBias=.03f;light.shadowNormalBias=.2f;
+                var pixels=new Color[size*size];
+                for(var y=0;y<size;y++)for(var x=0;x<size;x++)
+                {
+                    float u=2*(x+.5f)/size-1,v=2*(y+.5f)/size-1;Vector3 d;
+                    switch(face)
+                    {
+                        case CubemapFace.PositiveX:d=new Vector3(1,-v,-u);break;
+                        case CubemapFace.NegativeX:d=new Vector3(-1,-v,u);break;
+                        case CubemapFace.PositiveY:d=new Vector3(u,1,v);break;
+                        case CubemapFace.NegativeY:d=new Vector3(u,-1,-v);break;
+                        case CubemapFace.PositiveZ:d=new Vector3(u,-v,1);break;
+                        default:d=new Vector3(-u,-v,-1);break;
+                    }
+                    d.Normalize();var ray=new Vector3(d.x,d.y,-d.z);var value=.18f;var nearest=float.PositiveInfinity;
+                    foreach(var p in panels)
+                    {
+                        var c=new Vector3(p[0],p[1],p[2]);var n=(new Vector3(0,1,0)-c).normalized;
+                        var denominator=Vector3.Dot(ray,n);if(Mathf.Abs(denominator)<1e-5f)continue;
+                        var t=Vector3.Dot(c,n)/denominator;if(t<=0||t>=nearest)continue;
+                        var ax=Vector3.Cross(Vector3.up,n).normalized;var ay=Vector3.Cross(n,ax);var q=ray*t-c;
+                        if(Mathf.Abs(Vector3.Dot(q,ax))<=p[3]/2&&Mathf.Abs(Vector3.Dot(q,ay))<=p[4]/2){nearest=t;value=p[5];}
+                    }
+                    pixels[y*size+x]=new Color(value,value,value,1);
+                }
+                cube.SetPixels(pixels,face);
             }
-            Add("Fighter studio key",new Vector3(30,-25,0),new Color(1,.97f,.94f),1.1f,true);
-            Add("Fighter studio fill",new Vector3(15,35,0),new Color(.88f,.94f,1),.45f,false);
-            Add("Fighter studio rim",new Vector3(25,160,0),new Color(1,.98f,.95f),.55f,false);
+            cube.Apply(true,false);
+            AssetDatabase.DeleteAsset(path);AssetDatabase.CreateAsset(cube,path);AssetDatabase.SaveAssets();
+            return AssetDatabase.LoadAssetAtPath<Cubemap>(path);
         }
 
         public static void CreateReviewScene()

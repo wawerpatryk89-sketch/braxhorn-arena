@@ -16,8 +16,15 @@ namespace Braxhorn.Arena
         void StartPreviewIfRequested()
         {
             var args=Environment.GetCommandLineArgs();
-            for(var i=0;i<args.Length-1;i++)if(args[i]=="-arena-ui-preview")previewDirectory=args[i+1];
+            var fight=false;
+            for(var i=0;i<args.Length-1;i++)if(args[i]=="-arena-ui-preview")previewDirectory=args[i+1];else if(args[i]=="-arena-fight-preview"){previewDirectory=args[i+1];fight=true;}
             if(previewDirectory==null)return;
+            if(fight)
+            {
+                Directory.CreateDirectory(previewDirectory);Application.runInBackground=true;QualitySettings.vSyncCount=0;Application.targetFrameRate=30;
+                Debug.Log("ARENA_FIGHT_PREVIEW start "+Screen.width+"x"+Screen.height+" error="+error);
+                new GameObject("Fight preview").AddComponent<PreviewHost>().StartCoroutine(FightPreviewRun());return;
+            }
             Directory.CreateDirectory(previewDirectory);
             Application.runInBackground=true;QualitySettings.vSyncCount=0;Application.targetFrameRate=30;
             Debug.Log("ARENA_UI_PREVIEW start "+Screen.width+"x"+Screen.height+" gamma="+(skin&&skin.GammaExact)+" error="+error);
@@ -121,6 +128,94 @@ namespace Braxhorn.Arena
             ArenaBack();yield return PreviewWait(1.5f);
             BackFromRoster();yield return PreviewWait(1.2f);yield return PreviewShot("19-powrot-do-ustawien");
             Debug.Log("ARENA_UI_PREVIEW_DONE");
+            Application.Quit(0);
+        }
+
+        // ---- Podgląd WALKI w CI ("-arena-fight-preview <katalog>") ----
+        // Każdy zawodnik w treningu przeciw stojącemu rywalowi: postawa, każdy cios w klatce trafienia, COMBO.
+        // Do tego raport (czy cios trafił, obrażenia) i porównanie wyglądu przed / po kalibracji światła.
+        Braxhorn.Arena.Domain.FightInput? fightPreviewInput;
+        int previewHits,previewBlocks;double previewDamage;string previewRegions="";
+        readonly System.Collections.Generic.List<string> previewReport=new System.Collections.Generic.List<string>();
+        void FightPreviewEvent(Braxhorn.Arena.Domain.MatchEvent e)
+        {
+            if(e.Actor!=0)return;
+            if(e.Kind=="hit"||e.Kind=="slam"){previewHits++;previewDamage+=e.Damage;previewRegions+=(previewRegions.Length>0?",":"")+e.Region;}
+            else if(e.Kind=="block")previewBlocks++;
+        }
+        IEnumerator FightPreviewUntil(Func<bool> done,float seconds){for(var t=0f;t<seconds&&!done();t+=Time.unscaledDeltaTime)yield return null;}
+        bool FightPreviewFree=>match!=null&&match.Phase==Braxhorn.Arena.Domain.MatchPhase.Fighting&&!match.Player.Locked&&match.Player.StunMs<=0&&match.Player.DownPhase==null&&match.Opponent.DownPhase==null&&match.Opponent.StunMs<=0;
+        IEnumerator FightPreviewRun()
+        {
+            for(var t=0f;t<40&&(mediaCatalog==null||skin==null||!skin.Ready);t+=Time.unscaledDeltaTime)yield return null;
+            yield return PreviewWait(1);
+            modeIndex=Array.IndexOf(Modes,"training");trainingMode=Array.IndexOf(TrainingModes,Braxhorn.Arena.Domain.TrainingBehavior.Bag);difficulty=0;
+            var buttons=new[]{(Braxhorn.Arena.Domain.FightButton.Punch,"P1"),(Braxhorn.Arena.Domain.FightButton.Heavy,"P2"),(Braxhorn.Arena.Domain.FightButton.Kick,"K1"),(Braxhorn.Arena.Domain.FightButton.HeavyKick,"K2")};
+            for(var i=0;i<Roster.Length;i++)
+            {
+                var who=Roster[i];var rival=Roster[(i+1)%Roster.Length];var tag=(i+1).ToString("D2")+"-"+who+"-";var step=0;
+                string Name(string label)=>tag+(step++).ToString("D2")+"-"+label;
+                variantIndex=Array.IndexOf(Variants,who);opponentIndex=(i+1)%Roster.Length;arenaIndex=mediaCatalog.Arenas.Length==0?0:i%mediaCatalog.Arenas.Length;
+                campaign=null;survival=null;challengeRun=null;pendingChallenge=null;campaignOpponent=rival;spectating=false;fightPreviewInput=null;
+                StartCoroutine(LoadMatch(who,rival,100,false));
+                yield return null;
+                yield return FightPreviewUntil(()=>!loading&&(match!=null||error!=null),180);
+                if(match==null){previewReport.Add(who+";WCZYTANIE;BŁĄD;"+error);Debug.Log("ARENA_FIGHT_PREVIEW "+who+" load failed: "+error);continue;}
+                yield return FightPreviewUntil(()=>match.Phase==Braxhorn.Arena.Domain.MatchPhase.Fighting,20);
+                yield return PreviewWait(.6f);
+                if(i==0)
+                {
+                    FighterLook.Apply(false,studioReflection);yield return PreviewWait(.5f);yield return PreviewShot("00-wyglad-przed-"+who);
+                    FighterLook.Apply(true,studioReflection);yield return PreviewWait(.5f);yield return PreviewShot("00-wyglad-po-"+who);
+                }
+                yield return PreviewShot(Name("start"));
+                // podejście na dystans ciosu
+                var face=match.Player.Face;fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(face);
+                yield return FightPreviewUntil(()=>Math.Abs(match.Opponent.X-match.Player.X)<match.Width*.16,6);
+                fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);yield return PreviewWait(.5f);
+                var gap=Math.Abs(match.Opponent.X-match.Player.X)/match.Width;
+                yield return PreviewShot(Name("postawa"));
+                foreach(var forward in new[]{false,true})
+                    foreach(var (button,label) in buttons)
+                    {
+                        yield return FightPreviewUntil(()=>FightPreviewFree,8);
+                        // wróć na dystans, gdyby cios odepchnął rywala
+                        fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(match.Player.Face);
+                        yield return FightPreviewUntil(()=>Math.Abs(match.Opponent.X-match.Player.X)<match.Width*.16,3);
+                        fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(forward?match.Player.Face:0);yield return null;yield return null;
+                        previewHits=0;previewBlocks=0;previewDamage=0;previewRegions="";
+                        var pressed=match.Press(0,button);yield return null;
+                        var id=match.Player.ActionId;var action=match.Player.Action;
+                        if(!pressed||!action.Attack){previewReport.Add(who+";"+label+(forward?"+PRZÓD":"")+";BRAK;"+id);fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);continue;}
+                        yield return FightPreviewUntil(()=>match.Player.Action!=action||match.Player.Clock.Frame>=action.FirstHit||previewHits>0,4);
+                        yield return PreviewShot(Name(label+(forward?"-przod":"")+"-"+id));
+                        fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);
+                        yield return FightPreviewUntil(()=>match.Player.Action!=action||!match.Player.Locked,6);
+                        previewReport.Add(who+";"+label+(forward?"+PRZÓD":"")+";"+id+";trafienia="+previewHits+";bloki="+previewBlocks+";obrażenia="+previewDamage.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+";strefy="+previewRegions+";ciosy_w_animacji="+action.Hits.Count);
+                    }
+                // COMBO
+                yield return FightPreviewUntil(()=>FightPreviewFree,8);
+                fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);yield return null;
+                previewHits=0;previewBlocks=0;previewDamage=0;previewRegions="";
+                var has=match.Player.Configuration.Has("COMBO");var combo=has&&match.Press(0,Braxhorn.Arena.Domain.FightButton.Combo);
+                if(combo)
+                {
+                    yield return FightPreviewUntil(()=>match.Player.ActionId=="COMBO",5);
+                    var shots=0;var last=-1;
+                    for(var t=0f;t<14&&match.Player.ActionId=="COMBO";t+=Time.unscaledDeltaTime)
+                    {
+                        if(previewHits!=last&&shots<8){last=previewHits;shots++;yield return PreviewShot(Name("COMBO-"+previewHits));}
+                        yield return null;
+                    }
+                    yield return PreviewWait(.4f);yield return PreviewShot(Name("COMBO-koniec"));
+                }
+                previewReport.Add(who+";COMBO;"+(has?(combo?"jest":"nie ruszyło"):"BRAK W DANYCH")+";trafienia="+previewHits+";obrażenia="+previewDamage.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+";ciosy_w_animacji="+(has?match.Player.Configuration["COMBO"].Hits.Count:0)+";dystans_startowy="+gap.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture));
+                Debug.Log("ARENA_FIGHT_PREVIEW "+who+" done, report lines "+previewReport.Count);
+                File.WriteAllLines(Path.Combine(previewDirectory,"raport.csv"),previewReport);
+                yield return FightPreviewUntil(()=>FightPreviewFree,8);
+            }
+            File.WriteAllLines(Path.Combine(previewDirectory,"raport.csv"),previewReport);
+            Debug.Log("ARENA_FIGHT_PREVIEW_DONE");
             Application.Quit(0);
         }
     }

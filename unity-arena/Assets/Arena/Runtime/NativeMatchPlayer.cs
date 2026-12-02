@@ -16,6 +16,7 @@ namespace Braxhorn.Arena
         public Camera matchCamera;
         public Shader arenaMediaShader;
         public Shader bloodShader;
+        public Cubemap studioReflection;
         static readonly string[] Roster = { "BRAX", "NYXA", "VEXA", "KROV", "NINA", "DANNY", "BEAR", "DEMON" };
         static readonly string[] Variants = { "BRAX", "BRAX_WHITE", "BRAX_STREET", "NYXA", "NYXA_SPORT", "NYXA_PINK", "VEXA", "VEXA_PURPLE", "VEXA_STREET", "KROV", "KROV_TRACKSUIT", "KROV_SUMMER", "NINA", "DANNY", "BEAR", "DEMON" };
         static readonly string[] Modes = { "fight", "training", "arcade", "tournament", "survival" };
@@ -54,6 +55,7 @@ namespace Braxhorn.Arena
             Application.targetFrameRate=60;QualitySettings.skinWeights=SkinWeights.Unlimited;
             Screen.sleepTimeout=SleepTimeout.NeverSleep;
             font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            FighterLook.Apply(true,studioReflection);
             BuildUi();LoadProgress();
             try{mediaCatalog=ArenaMediaCatalog.Load();arenaMedia=gameObject.AddComponent<NativeArenaMedia>();fightAudio=gameObject.AddComponent<NativeFightAudio>();blood=gameObject.AddComponent<NativeBloodEffects>();blood.Initialize(bloodShader);BuildCinematics();ShowSelection();ShowMenuPage(menuTitle);RestoreAccountAtLaunch();StartOriginalInterface();}
             catch(Exception e){Debug.LogError("Arena start failed: "+e);Fail(e.Message);}
@@ -187,6 +189,7 @@ namespace Braxhorn.Arena
         void ReadInput()
         {
             if(match==null||spectating)return;
+            if(fightPreviewInput.HasValue){match.SetInput(0,fightPreviewInput.Value);return;}
             if(directionInputFrame!=Time.frameCount)
             {
                 directionInputFrame=Time.frameCount;
@@ -234,6 +237,7 @@ namespace Braxhorn.Arena
                 fightAudio?.Consume(e,match,mediaCatalog.Arenas[arenaIndex]);
                 blood?.Hit(e,match);
                 HudEvent(e);
+                if(previewDirectory!=null)FightPreviewEvent(e);
                 if(!match.Training&&(e.Kind=="hit"||e.Kind=="slam"||e.Kind=="swing"||e.Kind=="block"||e.Kind=="step"||e.Kind=="land"))replay.Sound(e);
                 if(e.Kind.StartsWith("objective:",StringComparison.Ordinal))NoteChallenge(e.Kind.Substring(10));
                 if(e.Kind=="hit"||e.Kind=="slam")status.text="TRAFIENIE · "+Display(match.Fighter(e.Actor).Configuration.Character)+" · "+e.Region+" · "+e.Damage;
