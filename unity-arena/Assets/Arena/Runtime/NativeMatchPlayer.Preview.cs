@@ -149,33 +149,44 @@ namespace Braxhorn.Arena
         bool FightPreviewFree=>match!=null&&match.Phase==Braxhorn.Arena.Domain.MatchPhase.Fighting&&!match.Player.Locked&&match.Player.StunMs<=0&&match.Player.DownPhase==null&&match.Opponent.DownPhase==null&&match.Opponent.StunMs<=0;
         // Próba strojów (właściciel 2.12 19:38): te same modele i animacje, tylko przemalowana tekstura.
         // (nazwa, odcień akcentu 0-1, nasycenie akcentu ×, jasność akcentu ×, kolor materiału, siła, rozjaśnienie)
-        static readonly (string name,float hue,float sat,float val,Color baseColour,float amount,float lift)[] PreviewKitList={
-            ("czerwono-zloty",.12f,1.1f,1.15f,new Color(.42f,.04f,.05f),1,0),
-            ("bialo-niebieski",.6f,1.1f,1,new Color(.62f,.64f,.68f),1,.35f),
-            ("czarno-zloty",.12f,1.15f,1.2f,new Color(0,0,0),0,0),
-            ("granat-pomarancz",.07f,1.1f,1.1f,new Color(.05f,.09f,.3f),1,0)};
+        // metal: złoto jako prawdziwy metal z połyskiem (mapa metal/gładkość), żeby wyglądało premium, a nie jak żółta farba
+        static readonly (string name,float hue,float sat,float val,Color baseColour,float amount,float lift,float metal)[] PreviewKitList={
+            ("czerwono-zloty",.12f,.9f,1.25f,new Color(.42f,.04f,.05f),1,0,.95f),
+            ("bialo-niebieski",.6f,1.1f,1,new Color(.62f,.64f,.68f),1,.35f,0),
+            ("czarno-zloty",.12f,.9f,1.3f,new Color(0,0,0),0,0,.95f),
+            ("granat-pomarancz",.07f,1.1f,1.1f,new Color(.05f,.09f,.3f),1,0,0)};
         IEnumerator PreviewKits(string who)
         {
             var shader=Resources.Load<Shader>("ComboFx/KitRecolor");var actor=actors[0];
             if(!shader||!actor){Debug.Log("ARENA_KITS brak shadera albo zawodnika");yield break;}
             var blit=new Material(shader);var renderers=actor.GetComponentsInChildren<Renderer>(true);
-            var originals=new System.Collections.Generic.List<(Material mat,Texture tex)>();
-            foreach(var r in renderers)foreach(var m in r.materials)if(m.HasProperty("_MainTex")&&m.mainTexture)originals.Add((m,m.mainTexture));
+            var originals=new System.Collections.Generic.List<(Material mat,Texture tex,Texture metal)>();
+            foreach(var r in renderers)foreach(var m in r.materials)if(m.HasProperty("_MainTex")&&m.mainTexture)originals.Add((m,m.mainTexture,m.HasProperty("_MetallicGlossMap")?m.GetTexture("_MetallicGlossMap"):null));
             var made=new System.Collections.Generic.List<RenderTexture>();
             foreach(var kit in PreviewKitList)
             {
                 blit.SetFloat("_AccentHue",kit.hue);blit.SetFloat("_AccentSat",kit.sat);blit.SetFloat("_AccentVal",kit.val);
                 var b=kit.baseColour;b.a=kit.amount;blit.SetColor("_Base",b);blit.SetFloat("_BaseLift",kit.lift);
-                foreach(var (mat,tex) in originals)
+                foreach(var (mat,tex,metal) in originals)
                 {
                     var rt=new RenderTexture(tex.width,tex.height,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB){useMipMap=true,autoGenerateMips=true,anisoLevel=4};
-                    Graphics.Blit(tex,rt,blit);mat.mainTexture=rt;made.Add(rt);
+                    Graphics.Blit(tex,rt,blit,0);mat.mainTexture=rt;made.Add(rt);
+                    if(metal!=null)
+                    {
+                        if(kit.metal>0)
+                        {
+                            blit.SetTexture("_ColorTex",tex);blit.SetFloat("_AccentMetal",kit.metal);blit.SetFloat("_AccentGloss",.78f);
+                            var mt=new RenderTexture(metal.width,metal.height,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear){useMipMap=true,autoGenerateMips=true};
+                            Graphics.Blit(metal,mt,blit,1);mat.SetTexture("_MetallicGlossMap",mt);made.Add(mt);
+                        }
+                        else mat.SetTexture("_MetallicGlossMap",metal);
+                    }
                 }
                 yield return PreviewWait(.4f);yield return PreviewShot("00-stroj-"+who+"-"+kit.name);
                 // ten sam strój w ruchu (kopnięcie)
                 if(match!=null&&match.Press(0,Braxhorn.Arena.Domain.FightButton.HeavyKick)){yield return PreviewWait(.35f);yield return PreviewShot("00-stroj-"+who+"-"+kit.name+"-kopniecie");yield return FightPreviewUntil(()=>FightPreviewFree,4);}
             }
-            foreach(var (mat,tex) in originals)mat.mainTexture=tex;
+            foreach(var (mat,tex,metal) in originals){mat.mainTexture=tex;if(metal!=null)mat.SetTexture("_MetallicGlossMap",metal);}
             foreach(var rt in made)rt.Release();Destroy(blit);
             Debug.Log("ARENA_KITS "+who+" "+PreviewKitList.Length+" strojow, tekstur "+originals.Count);
         }
