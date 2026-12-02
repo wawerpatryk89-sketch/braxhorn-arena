@@ -45,8 +45,30 @@ namespace Braxhorn.Arena
                     var clip=DownloadHandlerAudioClip.GetContent(request);clip.name=entry.Key;clips.Add(entry.Key,clip);soundFiles[entry.Key]=entry.Value;
                 }
             }
-            foreach(var clip in Resources.LoadAll<AudioClip>("FightVoices"))if(clip&&!clips.ContainsKey(clip.name)){clips.Add(clip.name,clip);soundFiles[clip.name]="FightVoices/"+clip.name+".wav";}
+            // Stęki trzymane jako .bytes (WAV PCM16): *.wav w repo idzie przez LFS, a buildy biorą repo bez LFS
+            // (w przebiegu 14 Unity dostał wskaźniki LFS - „FSBTool ERROR: Failed decoding audio clip”, zero stęków).
+            foreach(var asset in Resources.LoadAll<TextAsset>("FightVoices"))
+                if(asset&&asset.name.StartsWith("grunt-",StringComparison.Ordinal)&&!clips.ContainsKey(asset.name)&&Wav(asset.name,asset.bytes) is AudioClip clip)
+                {clips.Add(asset.name,clip);soundFiles[asset.name]="FightVoices/"+asset.name+".wav";}
             Ready=true;Error=null;
+        }
+        static AudioClip Wav(string name,byte[] b)
+        {
+            if(b==null||b.Length<44||b[0]!='R'||b[1]!='I'||b[2]!='F'||b[3]!='F'||b[8]!='W')return null;
+            int channels=1,rate=44100,bits=0;var p=12;
+            while(p+8<=b.Length)
+            {
+                var id=System.Text.Encoding.ASCII.GetString(b,p,4);var size=BitConverter.ToInt32(b,p+4);var body=p+8;if(size<0)return null;
+                if(id=="fmt "&&size>=16){channels=Math.Max(1,(int)BitConverter.ToInt16(b,body+2));rate=BitConverter.ToInt32(b,body+4);bits=BitConverter.ToInt16(b,body+14);}
+                else if(id=="data"&&bits==16)
+                {
+                    var n=Math.Min(size,b.Length-body)/2/channels*channels;if(n<=0)return null;var data=new float[n];
+                    for(var i=0;i<n;i++)data[i]=BitConverter.ToInt16(b,body+i*2)/32768f;
+                    var clip=AudioClip.Create(name,n/channels,channels,rate,false);clip.SetData(data,0);return clip;
+                }
+                p=body+size+(size&1);
+            }
+            return null;
         }
         public void Consume(MatchEvent e,ArenaMatch match,ArenaMediaEntry arena)
         {
