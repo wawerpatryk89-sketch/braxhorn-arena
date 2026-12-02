@@ -19,13 +19,21 @@ namespace Braxhorn.Arena
         Material comboBurstMaterial;MaterialPropertyBlock comboBlock;Mesh comboQuad;
         float comboFocus,comboShake,comboQuake,comboFocusHold,comboContextUntil,comboClock,comboFrameMs=16;
         int comboOwner=-1;
+        // Zatrzymanie klatki przy trafieniu (właściciel 2.12 04:18: „każde uderzenie zatrzymanie klatki… efekt wstrząśnięcia”).
+        // Walka stoi przez tyle ms, obraz drga; prędkość animacji ciosów bez zmian.
+        double comboHitStop;
+        double ComboFxHold(double frameMs)
+        {
+            if(!ComboFxEnabled||comboHitStop<=0)return frameMs;
+            var used=Math.Min(comboHitStop,frameMs);comboHitStop-=used;return frameMs-used;
+        }
         readonly float[] comboLift=new float[2],comboLiftPower=new float[2],comboLiftTime=new float[2];
         static readonly int ComboFocusId=Shader.PropertyToID("_BraxFocus"),ComboColourId=Shader.PropertyToID("_Color"),ComboPhaseId=Shader.PropertyToID("_Phase");
         static readonly Color ComboFlash=new Color(1,.95f,.84f),ComboDust=new Color(.82f,.78f,.7f);
 
         void ComboFxReset()
         {
-            comboFocus=comboShake=comboQuake=comboFocusHold=comboContextUntil=0;comboOwner=-1;comboBursts.Clear();
+            comboFocus=comboShake=comboQuake=comboFocusHold=comboContextUntil=0;comboOwner=-1;comboHitStop=0;comboBursts.Clear();
             comboLift[0]=comboLift[1]=0;Shader.SetGlobalFloat(ComboFocusId,0);
         }
         bool ComboFxReady()
@@ -54,7 +62,7 @@ namespace Braxhorn.Arena
                 var last=e.Group>=final.Value||e.Kind=="slam";
                 var style="push";foreach(var h in action.Hits.Values)if(h.Group==e.Group){style=ArenaMatch.ComboHitStyle(h);break;}
                 var rise=style=="rise";
-                comboShake=Mathf.Max(comboShake,rise?.75f:.55f);
+                comboShake=Mathf.Max(comboShake,rise?.85f:.65f);comboHitStop=Math.Max(comboHitStop,last?0:rise?120:75);
                 if(e.Target>=0&&e.Target<2){comboLift[e.Target]=1;comboLiftPower[e.Target]=rise?.42f:.1f;comboLiftTime[e.Target]=rise?.34f:.18f;}
                 ComboFxBurst(ComboWorld(e.Point,-1),rise?.8f:.6f,.2f,ComboFlash);
                 if(last)ComboFxFinisher(ComboWorld(e.Point,-1),e.Target);
@@ -67,7 +75,7 @@ namespace Braxhorn.Arena
         // Finisher: mocny wstrząs, drganie ziemi, błysk i fala kurzu po podłodze pod rywalem.
         void ComboFxFinisher(Vector3 at,int target)
         {
-            comboShake=1;comboQuake=1;comboFocusHold=comboClock+1;
+            comboShake=1;comboQuake=1;comboFocusHold=comboClock+1;comboHitStop=Math.Max(comboHitStop,200);
             ComboFxBurst(at,1.25f,.24f,ComboFlash);
             var ground=target>=0&&target<2&&actors[target]?actors[target].transform.position:at;ground.y=.04f;ground.z=-1;
             ComboFxBurst(ground,1,.45f,ComboDust,3.2f);
