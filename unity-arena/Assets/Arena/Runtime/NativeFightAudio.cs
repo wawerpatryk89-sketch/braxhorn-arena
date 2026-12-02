@@ -54,10 +54,7 @@ namespace Braxhorn.Arena
             {Play(e.Kind,.94f,1,announcer);if(e.Kind=="fight")Play("gong",.5f);return;}
             if(e.Kind=="step"){Play("step",.17f,UnityEngine.Random.Range(.98f,1.02f));return;}
             if(e.Kind=="land"){Play("land",.48f);return;}
-            // Głosy trafionych tylko w combo - jak w oryginale (vocal wołane tylko z comboContactAccent i z rzutu kończącego serię)
-            // i zgodnie z decyzją właściciela 2.12 18:59: „reakcje na ciosy mają być tylko i wyłącznie w combo”.
-            if(e.Kind=="fx:comboContact"){if(e.Target>=0)Hurt(e.Target,match.Fighter(e.Target).Configuration.Character,Time.realtimeSinceStartupAsDouble*1000,false);return;}
-            if(e.Kind=="fx:package"){if(e.Target>=0&&(e.Group&2)!=0)Hurt(e.Target,match.Fighter(e.Target).Configuration.Character,Time.realtimeSinceStartupAsDouble*1000,(e.Group&1)!=0);return;}
+            // Krzyki trafionych wyłączone całkowicie - decyzja właściciela 2.12 19:59 („mają być wywalone”).
             if(e.Kind.StartsWith("fx:",System.StringComparison.Ordinal))return;
             var config=match.Fighter(e.Actor).Configuration;
             if(!config.Has(e.Action))return;
