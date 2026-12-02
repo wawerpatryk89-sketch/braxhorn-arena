@@ -151,11 +151,14 @@ namespace Braxhorn.Arena
             yield return PreviewWait(1);
             modeIndex=Array.IndexOf(Modes,"training");trainingMode=Array.IndexOf(TrainingModes,Braxhorn.Arena.Domain.TrainingBehavior.Bag);difficulty=0;
             var buttons=new[]{(Braxhorn.Arena.Domain.FightButton.Punch,"P1"),(Braxhorn.Arena.Domain.FightButton.Heavy,"P2"),(Braxhorn.Arena.Domain.FightButton.Kick,"K1"),(Braxhorn.Arena.Domain.FightButton.HeavyKick,"K2")};
-            for(var i=0;i<Roster.Length;i++)
+            // "-arena-fight-only BRAX,NYXA": tylko ci zawodnicy (rywalem jest następny z listy)
+            var list=Roster;var all=Environment.GetCommandLineArgs();
+            for(var a=0;a<all.Length-1;a++)if(all[a]=="-arena-fight-only"&&all[a+1]!="all")list=all[a+1].Split(',');
+            for(var i=0;i<list.Length;i++)
             {
-                var who=Roster[i];var rival=Roster[(i+1)%Roster.Length];var tag=(i+1).ToString("D2")+"-"+who+"-";var step=0;
+                var who=list[i];var rival=list[(i+1)%list.Length];var tag=(i+1).ToString("D2")+"-"+who+"-";var step=0;
                 string Name(string label)=>tag+(step++).ToString("D2")+"-"+label;
-                variantIndex=Array.IndexOf(Variants,who);opponentIndex=(i+1)%Roster.Length;arenaIndex=mediaCatalog.Arenas.Length==0?0:i%mediaCatalog.Arenas.Length;
+                variantIndex=Math.Max(0,Array.IndexOf(Variants,who));opponentIndex=Math.Max(0,Array.IndexOf(Roster,rival));arenaIndex=mediaCatalog.Arenas.Length==0?0:i%mediaCatalog.Arenas.Length;
                 campaign=null;survival=null;challengeRun=null;pendingChallenge=null;campaignOpponent=rival;spectating=false;fightPreviewInput=null;
                 StartCoroutine(LoadMatch(who,rival,100,false));
                 yield return null;

@@ -19,6 +19,9 @@ namespace Braxhorn.Arena.Editor
         public const string Imported = "Assets/Arena/Resources/Fighters";
         static readonly Matrix4x4 Reflection = Matrix4x4.Scale(new Vector3(1, 1, -1));
 
+        // Tylko do szybkich podglądów w CI: zestaw zawodników do zaimportowania (null = wszyscy, jak w APK).
+        public static System.Collections.Generic.HashSet<string> Only;
+
         [MenuItem("Braxhorn/Migration/Import exported fighters")]
         public static void ImportAll()
         {
@@ -31,6 +34,7 @@ namespace Braxhorn.Arena.Editor
                 var id = (string)row["id"];
                 if (string.IsNullOrEmpty(id) || id.Any(c => !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '_'))
                     throw new InvalidDataException("Invalid fighter identifier.");
+                if (Only != null && !Only.Contains(id)) continue;
                 var directory = Source + "/" + id;
                 var info = JObject.Parse(File.ReadAllText(directory + "/fighter.json"));
                 if (!(bool)info["complete"] || ((JArray)info["actions"]).Count != (int)row["actionCount"])

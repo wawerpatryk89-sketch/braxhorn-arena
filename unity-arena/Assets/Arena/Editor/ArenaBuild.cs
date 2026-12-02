@@ -67,7 +67,13 @@ namespace Braxhorn.Arena.Editor
         public static void LinuxFightPreview(){LinuxPreview(true);}
         static void LinuxPreview(bool fighters)
         {
-            if(fighters)NativeFighterImporter.ImportAll();
+            if(fighters)
+            {
+                // "-arenaPreviewOnly BRAX,NYXA": szybki podgląd z wybranymi zawodnikami (resztę źródeł usuwa workflow)
+                var args=Environment.GetCommandLineArgs();
+                for(var i=0;i<args.Length-1;i++)if(args[i]=="-arenaPreviewOnly"&&args[i+1]!="all")NativeFighterImporter.Only=new System.Collections.Generic.HashSet<string>(args[i+1].Split(','));
+                NativeFighterImporter.ImportAll();
+            }
             CreateCombatScene();
             PlayerSettings.companyName = "Braxhorn";
             PlayerSettings.productName = "Braxhorn Arena UI Preview";
