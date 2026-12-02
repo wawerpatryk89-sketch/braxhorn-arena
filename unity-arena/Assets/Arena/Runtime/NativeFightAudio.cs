@@ -80,6 +80,8 @@ namespace Braxhorn.Arena
             if(e.Kind=="land"){Play("land",.48f);return;}
             // Głosy trafionych tylko w combo (oryginał: vocal tylko w comboContactAccent i w rzucie kończącym serię; właściciel 18:59).
             // Stare nagrania wyrzucone (właściciel 19:59), nowe: Resources/FightVoices (AUTORZY.txt).
+            // Właściciel 2.12 23:14: w APK tylko zaakceptowane. Nowe stęki były „na próbę” (nie zaakceptowane) - wyłączone, combo bez głosów.
+            if(!ComboGruntsEnabled&&(e.Kind=="fx:comboContact"||e.Kind=="fx:package"))return;
             if(e.Kind=="fx:comboContact"){if(e.Target>=0)Hurt(e.Target,match.Fighter(e.Target).Configuration.Character,Time.realtimeSinceStartupAsDouble*1000,false);return;}
             if(e.Kind=="fx:package"){if(e.Target>=0&&(e.Group&2)!=0)Hurt(e.Target,match.Fighter(e.Target).Configuration.Character,Time.realtimeSinceStartupAsDouble*1000,(e.Group&1)!=0);return;}
             if(e.Kind.StartsWith("fx:",System.StringComparison.Ordinal))return;
@@ -101,6 +103,7 @@ namespace Braxhorn.Arena
         }
         // Dźwięk podłoża areny (oryginał: effectsFor(...).hitSFX - upadek .85/.88, kroki .11/1.3).
         public void PlaySurface(string key,float volume,float pitch){if(!paused&&Ready)Play(key,volume,pitch);}
+        static readonly bool ComboGruntsEnabled=false;
         readonly int[] hurtSkip=new int[2];
         void Hurt(int side,string character,double time,bool fall)
         {

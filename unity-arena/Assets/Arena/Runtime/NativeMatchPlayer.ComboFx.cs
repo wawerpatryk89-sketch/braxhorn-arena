@@ -113,7 +113,7 @@ namespace Braxhorn.Arena
                     if(e.Group==0)
                     {
                         ComboImpactShake(40,800,true,a.Face,false,true);finisherShown=false;
-                        finisherCam=new FinisherCam{opening=true,point=ComboPoint(e.Point)};
+                        if(OpeningZoomEnabled)finisherCam=new FinisherCam{opening=true,point=ComboPoint(e.Point)};
                         crackList.Clear();
                         #if UNITY_ANDROID || UNITY_IOS
                         if(!fightAudio||!fightAudio.Muted)Handheld.Vibrate(); // oryginał: navigator.vibrate([35,20,65]) przy pierwszym ciosie
@@ -164,6 +164,9 @@ namespace Braxhorn.Arena
         // Finisher (właściciel 2.12 17:10: „efekt przy finisherze”), dodatek do oryginału bez zmiany czasów:
         // wstrząs ziemi tak silny jak otwarcie, ale krótszy i bardziej w pionie; arena na 0,45 s ciemnieje i rozmywa się;
         // większy kurz; wibracja telefonu.
+        // Właściciel 2.12 23:14: do APK „tylko i wyłącznie to, co ja zaakceptowałem”. Niezaakceptowane dodatki wyłączone
+        // (kod zostaje, włączyć dopiero po jego akceptacji): najazd kamery przy 1. ciosie combo, ślad pęknięć pod leżącym.
+        static readonly bool OpeningZoomEnabled=false,FinisherCrackEnabled=false;
         void FinisherAccent(Point2 point,int direction,int target)
         {
             var h=ArenaPxHeight;var w=ArenaPxWidth;var scale=Mathf.Clamp(h/500,.65f,1.5f);
@@ -174,7 +177,7 @@ namespace Braxhorn.Arena
             if(target>=0&&target<2)finisherCam=new FinisherCam{target=target};
             GroundDust(point,3.2f,16,1.3f);
             // ślad uderzenia na podłodze (właściciel 19:23): pęknięcia pod leżącym, 3 s, potem znika
-            crackList.Add(new Crack{at=new Vector3(ComboPoint(point).x,.01f,1.45f),born=comboFxClock,seed=(comboFxClock*.013f)%1});
+            if(FinisherCrackEnabled)crackList.Add(new Crack{at=new Vector3(ComboPoint(point).x,.01f,1.45f),born=comboFxClock,seed=(comboFxClock*.013f)%1});
             var wpl=WorldPerLogical;
             comboDust.Add(new DustPuff{at=new Vector3((float)((point.X-match.Width/2)*wpl),.02f,1.4f),born=comboFxClock,duration=450,width=.4f,ring=true,strength=1});
             #if UNITY_ANDROID || UNITY_IOS
