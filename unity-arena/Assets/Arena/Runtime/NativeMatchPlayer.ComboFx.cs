@@ -28,7 +28,7 @@ namespace Braxhorn.Arena
 
         void ComboFxReset()
         {
-            stageShake=null;finisherCam=null;finisherHoldMs=0;finisherShown=false;PresentStage(0,0,1,false,0);comboDust.Clear();
+            stageShake=null;finisherCam=null;finisherHoldMs=0;finisherShown=false;flashLeft=0;camFocus=0;PresentStage(0,0,1,false,0);comboDust.Clear();
             for(var i=0;i<2;i++)LimbShadowClear(limbShadows[i]);
         }
 
@@ -61,15 +61,18 @@ namespace Braxhorn.Arena
         }
         // Najazd kamery po finisherze: szybkie przybliżenie przy uderzeniu, dalej powoli na leżącego rywala,
         // chwila na ziemi, powrót. Ostatnie 2,3 s - w tym czasie gracze i tak nie sterują (odejście po rzucie).
+        float camFocus,flashLeft;
         float FinisherZoom(float dt,out Vector3 focusWorld)
         {
-            focusWorld=Vector3.zero;var e=finisherCam;if(e==null)return 1;
+            focusWorld=Vector3.zero;camFocus=0;var e=finisherCam;if(e==null)return 1;
             e.elapsed+=dt;var t=e.elapsed;
             float S(float v){v=Mathf.Clamp01(v);return v*v*(3-2*v);}
-            var z=t<90?1+.12f*S(t/90):t<600?1.12f+.18f*S((t-90)/510):t<1700?1.3f:1.3f-.3f*S((t-1700)/600);
+            // uderzenie: kamera w 70 ms skacze ×1,55, potem powoli ×1,42 i trzyma, od 1,7 s wraca; arena zgaszona przez całe zbliżenie
+            var z=t<70?1+.55f*S(t/70):t<1700?1.55f-.13f*S((t-70)/1630):1.42f-.42f*S((t-1700)/600);
+            camFocus=t<1700?1:1-S((t-1700)/600);
             var actor=actors[e.target];
             if(actor){var r=actor.GetComponentInChildren<SkinnedMeshRenderer>();focusWorld=r?r.bounds.center:actor.transform.position;}
-            if(t>=2300){finisherCam=null;return 1;}
+            if(t>=2300){finisherCam=null;camFocus=0;return 1;}
             return z;
         }
         // presentScreenShake: translate3d(x,y) scale(cover) całej sceny walki wokół środka; interfejs (osobne płótna) stoi.
@@ -121,11 +124,11 @@ namespace Braxhorn.Arena
         static bool ComboImpactEnabled(MatchFighter f)=>f.Configuration.Has("COMBO")&&f.Configuration["COMBO"].Attack;
 
         // ---- packageGroundDust: 8 owalnych kłębów #c7b395 rozjeżdżających się na boki, za zawodnikami ----
-        struct DustPuff {public Vector3 at;public float born,duration,width,dx,dy;}
+        struct DustPuff {public Vector3 at;public float born,duration,width,dx,dy,strength;public bool ring;}
         readonly List<DustPuff> comboDust=new List<DustPuff>();
-        Material dustMaterial,limbShadowMaterial;MaterialPropertyBlock comboBlock;Mesh comboQuad;
+        Material dustMaterial,limbShadowMaterial,flashMaterial;MaterialPropertyBlock comboBlock;Mesh comboQuad;
         static readonly int AlphaId=Shader.PropertyToID("_Alpha"),RadiusId=Shader.PropertyToID("_Radius"),CountId=Shader.PropertyToID("_Count"),EdgeId=Shader.PropertyToID("_Edge"),
-            PushId=Shader.PropertyToID("_ZPush"),MainTexId=Shader.PropertyToID("_MainTex"),ColorId=Shader.PropertyToID("_Color");
+            PushId=Shader.PropertyToID("_ZPush"),RingId=Shader.PropertyToID("_Ring"),MainTexId=Shader.PropertyToID("_MainTex"),ColorId=Shader.PropertyToID("_Color");
         static readonly int[] PointIds={Shader.PropertyToID("_P0"),Shader.PropertyToID("_P1"),Shader.PropertyToID("_P2"),Shader.PropertyToID("_P3")};
         bool ComboFxReady()
         {
@@ -133,6 +136,7 @@ namespace Braxhorn.Arena
             var dust=Resources.Load<Shader>("ComboFx/ComboDust");var shadow=Resources.Load<Shader>("ComboFx/ComboLimbShadow");
             if(!dust||!dust.isSupported||!shadow||!shadow.isSupported)return false;
             dustMaterial=new Material(dust);limbShadowMaterial=new Material(shadow);comboBlock=new MaterialPropertyBlock();
+            var flash=Resources.Load<Shader>("ComboFx/ComboFlash");if(flash&&flash.isSupported)flashMaterial=new Material(flash);
             comboQuad=new Mesh{name="Combo dust quad",vertices=new[]{new Vector3(-.5f,-.5f),new Vector3(.5f,-.5f),new Vector3(.5f,.5f),new Vector3(-.5f,.5f)},
                 uv=new[]{new Vector2(0,0),new Vector2(1,0),new Vector2(1,1),new Vector2(0,1)},triangles=new[]{0,2,1,0,3,2}};
             return true;
@@ -146,23 +150,25 @@ namespace Braxhorn.Arena
         {
             var h=ArenaPxHeight;var w=ArenaPxWidth;var scale=Mathf.Clamp(h/500,.65f,1.5f);
             // właściciel 18:31 „mocniej”: zatrzymanie klatki 0,12 s, mocniejszy i dłuższy wstrząs, najazd kamery, większy wybuch kurzu
-            var e=new StageShake{strength=38*scale,duration=850,ground=true,finisher=true,direction=direction,flash=550,freq=1.5f};
+            var e=new StageShake{strength=60*scale,duration=1000,ground=true,finisher=true,direction=direction,freq=1.5f};
             e.cover=1+2*Mathf.Max((e.strength+1)/w,(e.strength*.85f+1)/h);
-            stageShake=e;finisherShown=true;finisherHoldMs=120;
+            stageShake=e;finisherShown=true;finisherHoldMs=250;flashLeft=200;
             if(target>=0&&target<2)finisherCam=new FinisherCam{target=target};
-            GroundDust(point,2.4f,12);
+            GroundDust(point,3.2f,16,1.3f);
+            var wpl=WorldPerLogical;
+            comboDust.Add(new DustPuff{at=new Vector3((float)((point.X-match.Width/2)*wpl),.02f,1.4f),born=comboFxClock,duration=450,width=.4f,ring=true,strength=1});
             #if UNITY_ANDROID || UNITY_IOS
             if(!fightAudio||!fightAudio.Muted)Handheld.Vibrate();
             #endif
         }
-        void GroundDust(Point2 point,float size=1,int count=8)
+        void GroundDust(Point2 point,float size=1,int count=8,float strength=1)
         {
             var w=WorldPerLogical;var css=LogicalPerCss*w;
             var at=new Vector3((float)((point.X-match.Width/2)*w),(float)((match.Floor-point.Y)*w)+5*css,1.5f);
             for(var i=0;i<count;i++)
             {
                 var side=i%2==1?1:-1;
-                comboDust.Add(new DustPuff{at=at,born=comboFxClock,duration=550+i*25,width=(28+(i%3)*12)*css*size,dx=side*(60+i*13)*css*Mathf.Sqrt(size),dy=(15+(i%3)*10)*css*Mathf.Sqrt(size)});
+                comboDust.Add(new DustPuff{at=at,born=comboFxClock,duration=550+i*25,width=(28+(i%3)*12)*css*size,dx=side*(60+i*13)*css*Mathf.Sqrt(size),dy=(15+(i%3)*10)*css*Mathf.Sqrt(size),strength=strength});
             }
         }
         // CSS ease-out = cubic-bezier(0,0,.58,1)
@@ -180,9 +186,16 @@ namespace Braxhorn.Arena
                 var d=comboDust[i];var p=(comboFxClock-d.born)/d.duration;
                 if(p>=1){comboDust.RemoveAt(i);continue;}
                 var e=EaseOut(Mathf.Max(0,p));
-                var opacity=e<.18f?.75f*e/.18f:.75f*(1-(e-.18f)/.82f);
+                if(d.ring)
+                {
+                    // fala kurzu po podłodze: płaski owal rośnie do ~5 jednostek i gaśnie
+                    var w=Mathf.Lerp(d.width,5.2f,e);comboBlock.Clear();comboBlock.SetFloat(AlphaId,1-e);comboBlock.SetFloat(RingId,1);
+                    Graphics.DrawMesh(comboQuad,Matrix4x4.TRS(d.at,Quaternion.identity,new Vector3(w,w*.2f,1)),dustMaterial,0,matchCamera,0,comboBlock,false,false);
+                    continue;
+                }
+                var opacity=(e<.18f?.75f*e/.18f:.75f*(1-(e-.18f)/.82f))*(d.strength>0?d.strength:1);
                 var scale=Mathf.Lerp(.5f,2.6f,e);
-                comboBlock.Clear();comboBlock.SetFloat(AlphaId,opacity);
+                comboBlock.Clear();comboBlock.SetFloat(AlphaId,opacity);comboBlock.SetFloat(RingId,0);
                 var at=d.at+new Vector3(d.dx*e,d.dy*e,0);
                 Graphics.DrawMesh(comboQuad,Matrix4x4.TRS(at,Quaternion.identity,new Vector3(d.width*scale,d.width*.65f*scale,1)),dustMaterial,0,matchCamera,0,comboBlock,false,false);
             }
@@ -299,8 +312,17 @@ namespace Braxhorn.Arena
             comboFxClock+=dt;
             ShakeStep(dt,out var sx,out var sy,out var cover,out var opening,out var focus);
             var zoom=FinisherZoom(dt,out var zoomWorld);
+            if(camFocus>0){opening=true;focus=Mathf.Max(focus,camFocus);}
             PresentStage(sx,sy,cover,opening,focus,zoom,zoomWorld);
             if(!ComboFxReady())return;
+            if(flashLeft>0&&flashMaterial)
+            {
+                // biały błysk przez cały ekran, 0,2 s
+                var a=.85f*Mathf.Pow(flashLeft/200,2);flashLeft=Mathf.Max(0,flashLeft-dt);
+                var cam=matchCamera.transform;var size=matchCamera.orthographicSize*2*matchCamera.aspect*3;
+                comboBlock.Clear();comboBlock.SetFloat(AlphaId,a);
+                Graphics.DrawMesh(comboQuad,Matrix4x4.TRS(cam.position+cam.forward*(matchCamera.nearClipPlane+.05f),cam.rotation,new Vector3(size,size,1)),flashMaterial,0,matchCamera,0,comboBlock,false,false);
+            }
             for(var i=0;i<2;i++)LimbShadowUpdate(i);
             DrawDust();
             for(var i=0;i<2;i++)DrawLimbShadows(i);

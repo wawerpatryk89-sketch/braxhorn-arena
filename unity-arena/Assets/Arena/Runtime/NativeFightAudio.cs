@@ -51,6 +51,11 @@ namespace Braxhorn.Arena
             {Play(e.Kind,.94f,1,announcer);if(e.Kind=="fight")Play("gong",.5f);return;}
             if(e.Kind=="step"){Play("step",.17f,UnityEngine.Random.Range(.98f,1.02f));return;}
             if(e.Kind=="land"){Play("land",.48f);return;}
+            // Głosy trafionych tylko w combo - jak w oryginale (vocal wołane tylko z comboContactAccent i z rzutu kończącego serię)
+            // i zgodnie z decyzją właściciela 2.12 18:59: „reakcje na ciosy mają być tylko i wyłącznie w combo”.
+            if(e.Kind=="fx:comboContact"){if(e.Target>=0)Hurt(e.Target,match.Fighter(e.Target).Configuration.Character,Time.realtimeSinceStartupAsDouble*1000,false);return;}
+            if(e.Kind=="fx:package"){if(e.Target>=0&&(e.Group&2)!=0)Hurt(e.Target,match.Fighter(e.Target).Configuration.Character,Time.realtimeSinceStartupAsDouble*1000,(e.Group&1)!=0);return;}
+            if(e.Kind.StartsWith("fx:",System.StringComparison.Ordinal))return;
             var config=match.Fighter(e.Actor).Configuration;
             if(!config.Has(e.Action))return;
             var action=config[e.Action];var hit=action.Hits.Values.FirstOrDefault(x=>x.Group==e.Group);
@@ -66,7 +71,6 @@ namespace Braxhorn.Arena
             if(sound?["clip"]!=null)Play((string)sound["clip"],(float?)sound["volume"]??.7f,(float?)sound["pitch"]??1);
             if(e.Kind=="slam"&&arena?.surface?["hitSFX"] is Newtonsoft.Json.Linq.JObject surface)
                 Play((string)surface["clip"],(float?)surface["volume"]??.85f,(float?)surface["pitch"]??.88f);
-            if(e.Target>=0)Hurt(e.Target,match.Fighter(e.Target).Configuration.Character,Time.realtimeSinceStartupAsDouble*1000,e.Kind=="slam");
         }
         void Hurt(int side,string character,double time,bool fall)
         {
