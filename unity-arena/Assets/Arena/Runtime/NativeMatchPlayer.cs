@@ -288,8 +288,9 @@ namespace Braxhorn.Arena
         void ShowSelection()
         {StopDuel();ResetReplay();challengeRun=null;pendingChallenge=null;if(challengesPanel)challengesPanel.SetActive(false);if(trainingPanel)trainingPanel.SetActive(false);if(trainingOpen)trainingOpen.SetActive(false);generation++;StopAllCoroutines();CloseMenuOverlays();loading=false;match=null;ClearActors();if(arenaMedia)arenaMedia.Clear();if(fightAudio)fightAudio.Stop();ReleaseControls();selection.SetActive(true);controls.SetActive(false);resultPanel.SetActive(false);hud.text="";RefreshSelection();ShowMenuPage(OriginalReady?menuModes:menuRoster);}
         void ClearActors(){if(blood){blood.Clear();blood.Visible(true);}bloodRound=0;for(var i=0;i<2;i++){if(actors[i])Destroy(actors[i]);actors[i]=null;poses[i]=null;definitions[i]=null;}}
-        void OnApplicationPause(bool pause){applicationPaused=pause;RefreshApplicationState();}
-        void OnApplicationFocus(bool focus){applicationFocused=focus;RefreshApplicationState();}
+        // Podgląd w CI: okno pod xvfb nie dostaje fokusu - bez tego walka stałaby w pauzie.
+        void OnApplicationPause(bool pause){if(previewDirectory!=null)return;applicationPaused=pause;RefreshApplicationState();}
+        void OnApplicationFocus(bool focus){if(previewDirectory!=null)return;applicationFocused=focus;RefreshApplicationState();}
         void OnDestroy(){disposed=true;StopDuel();cinema?.Stop();online?.Dispose();ClearAccountSecrets();generation++;ClearActors();if(canvas)Destroy(canvas.gameObject);}
     }
 }

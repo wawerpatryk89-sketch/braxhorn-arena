@@ -164,7 +164,9 @@ namespace Braxhorn.Arena
                 yield return null;
                 yield return FightPreviewUntil(()=>!loading&&(match!=null||error!=null),180);
                 if(match==null){previewReport.Add(who+";WCZYTANIE;BŁĄD;"+error);Debug.Log("ARENA_FIGHT_PREVIEW "+who+" load failed: "+error);continue;}
+                applicationPaused=false;applicationFocused=true;RefreshApplicationState();if(match.Paused)Pause(false);
                 yield return FightPreviewUntil(()=>match.Phase==Braxhorn.Arena.Domain.MatchPhase.Fighting,20);
+                Debug.Log("ARENA_FIGHT_PREVIEW "+who+" phase="+match.Phase+" paused="+match.Paused+" loading="+loading+" gap="+(Math.Abs(match.Opponent.X-match.Player.X)/match.Width).ToString("0.000"));
                 yield return PreviewWait(.6f);
                 if(i==0)
                 {
@@ -188,6 +190,7 @@ namespace Braxhorn.Arena
                         fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(forward?match.Player.Face:0);yield return null;yield return null;
                         previewHits=0;previewBlocks=0;previewDamage=0;previewRegions="";
                         var pressed=match.Press(0,button);yield return null;
+                        if(!pressed)Debug.Log("ARENA_FIGHT_PREVIEW "+who+" "+label+" odrzucony: phase="+match.Phase+" paused="+match.Paused+" locked="+match.Player.Locked+" stun="+match.Player.StunMs+" action="+match.Player.ActionId);
                         var id=match.Player.ActionId;var action=match.Player.Action;
                         if(!pressed||!action.Attack){previewReport.Add(who+";"+label+(forward?"+PRZÓD":"")+";BRAK;"+id);fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);continue;}
                         yield return FightPreviewUntil(()=>match.Player.Action!=action||match.Player.Clock.Frame>=action.FirstHit||previewHits>0,4);
