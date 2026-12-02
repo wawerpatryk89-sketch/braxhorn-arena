@@ -40,6 +40,7 @@ namespace Braxhorn.Arena.Domain
         internal string Buffered, PendingPair;
         internal int PendingPairFrame;
         internal bool ApproachingCombo;
+        internal object StepAction; internal int StepFrame=-1;
         public bool ComboApproach => ApproachingCombo;
         internal AttackLedger Ledger = new AttackLedger();
         internal readonly HashSet<int> CleanComboGroups = new HashSet<int>();
@@ -376,7 +377,10 @@ namespace Braxhorn.Arena.Domain
                 if (contacts)
                 {
                     Collect(f);
-                    if(IsGait(f.ActionId)&&(frame==0||frame==f.Action.Durations.Length/2))Emit("step",f);
+                    // Krok tylko przy WEJŚCIU na klatkę (oryginał motionStep: if(fi!==B.frame)). visit() woła się co takt 1/60 s,
+                    // więc bez tego jeden krok grał 2-5 razy pod rząd („stuki-puki”, właściciel 2.12 21:25).
+                    if(f.StepAction!=f.Action){f.StepAction=f.Action;f.StepFrame=frame;}
+                    else if(f.StepFrame!=frame){f.StepFrame=frame;if(IsGait(f.ActionId)&&(frame==0||frame==f.Action.Durations.Length/2))Emit("step",f);}
                 }
                 return true;
             }, !f.Locked);

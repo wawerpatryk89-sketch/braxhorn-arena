@@ -149,7 +149,9 @@ namespace Braxhorn.Arena
                 if(scrapeElapsed[i]<180||scrapeDistance[i]<.45f)continue;
                 scrapeElapsed[i]=scrapeDistance[i]=0;
                 var s=SurfaceEffects("scrape",out var snd,out var vol,out var pitch);s.direction=-Math.Sign(dxPct==0?f.Face:dxPct);s.intensity=.16f;
-                SpawnSurface(s,SurfaceWorld(new Point2(f.X-f.Face*match.ReferenceHeight*.07,match.Floor)));fightAudio?.PlaySurface(snd,vol,pitch);
+                SpawnSurface(s,SurfaceWorld(new Point2(f.X-f.Face*match.ReferenceHeight*.07,match.Floor)));
+                // Dźwięk podłoża przy chodzeniu (oryginał: .11/1.3 co 180 ms) wyłączony - właściciel 2.12 21:25: „tego głosu nie ma być w ogóle”. Pył zostaje.
+                _=snd;_=vol;_=pitch;
             }
         }
         void DrawSurface(float dt)
