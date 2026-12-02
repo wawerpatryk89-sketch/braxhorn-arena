@@ -161,15 +161,22 @@ namespace Braxhorn.Arena
             var shader=Resources.Load<Shader>("ComboFx/KitRecolor");var actor=actors[0];
             if(!shader||!actor){Debug.Log("ARENA_KITS brak shadera albo zawodnika");yield break;}
             var blit=new Material(shader);var renderers=actor.GetComponentsInChildren<Renderer>(true);
-            var originals=new System.Collections.Generic.List<(Material mat,Texture tex,Texture metal)>();
-            foreach(var r in renderers)foreach(var m in r.materials)if(m.HasProperty("_MainTex")&&m.mainTexture)originals.Add((m,m.mainTexture,m.HasProperty("_MetallicGlossMap")?m.GetTexture("_MetallicGlossMap"):null));
+            var originals=new System.Collections.Generic.List<(Material mat,Texture tex,Texture metal,Texture2D mask)>();
+            var masks=new System.Collections.Generic.Dictionary<Texture,Texture2D>();
+            foreach(var r in renderers)foreach(var m in r.materials)if(m.HasProperty("_MainTex")&&m.mainTexture)
+            {
+                // maska wg siatki tego zawodnika (głowa/szyja/ogon wykluczone) - KitMask.cs
+                if(!masks.TryGetValue(m.mainTexture,out var mask)){var t0=Time.realtimeSinceStartup;mask=r is SkinnedMeshRenderer sk?KitMask.Build(m.mainTexture,sk):null;masks[m.mainTexture]=mask;if(mask)File.WriteAllBytes(Path.Combine(previewDirectory,"00-maska-"+who+".png"),mask.EncodeToPNG());Debug.Log("ARENA_KITS maska "+(mask?"jest":"BRAK")+" "+((Time.realtimeSinceStartup-t0)*1000).ToString("0")+" ms");}
+                originals.Add((m,m.mainTexture,m.HasProperty("_MetallicGlossMap")?m.GetTexture("_MetallicGlossMap"):null,mask));
+            }
             var made=new System.Collections.Generic.List<RenderTexture>();
             foreach(var kit in PreviewKitList)
             {
                 blit.SetFloat("_AccentHue",kit.hue);blit.SetFloat("_AccentSat",kit.sat);blit.SetFloat("_AccentVal",kit.val);
                 var b=kit.baseColour;b.a=kit.amount;blit.SetColor("_Base",b);blit.SetFloat("_BaseLift",kit.lift);
-                foreach(var (mat,tex,metal) in originals)
+                foreach(var (mat,tex,metal,mask) in originals)
                 {
+                    if(!mask)continue;blit.SetTexture("_Mask",mask);
                     var rt=new RenderTexture(tex.width,tex.height,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB){useMipMap=true,autoGenerateMips=true,anisoLevel=4};
                     Graphics.Blit(tex,rt,blit,0);mat.mainTexture=rt;made.Add(rt);
                     if(metal!=null)
@@ -187,8 +194,8 @@ namespace Braxhorn.Arena
                 // ten sam strój w ruchu (kopnięcie)
                 if(match!=null&&match.Press(0,Braxhorn.Arena.Domain.FightButton.HeavyKick)){yield return PreviewWait(.35f);yield return PreviewShot("00-stroj-"+who+"-"+kit.name+"-kopniecie");yield return FightPreviewUntil(()=>FightPreviewFree,4);}
             }
-            foreach(var (mat,tex,metal) in originals){mat.mainTexture=tex;if(metal!=null)mat.SetTexture("_MetallicGlossMap",metal);}
-            foreach(var rt in made)rt.Release();Destroy(blit);
+            foreach(var (mat,tex,metal,_) in originals){mat.mainTexture=tex;if(metal!=null)mat.SetTexture("_MetallicGlossMap",metal);}
+            foreach(var rt in made)rt.Release();foreach(var mk in masks.Values)if(mk)Destroy(mk);Destroy(blit);
             Debug.Log("ARENA_KITS "+who+" "+PreviewKitList.Length+" strojow, tekstur "+originals.Count);
         }
         IEnumerator FightPreviewRun()
