@@ -156,10 +156,34 @@ namespace Braxhorn.Arena
             ("bialo-niebieski",.6f,1.1f,1,new Color(.92f,.92f,.94f),1,0,0),
             ("czarno-zloty",.13f,.75f,1.3f,new Color(0,0,0),0,0,.5f),
             ("granat-pomarancz",.07f,1.1f,1.1f,new Color(.1f,.17f,.55f),1,0,0)};
+        // Zdjęcie stroju do akceptacji (właściciel 22:18: „najlepsza jakość, jaka może być”): zawodnik z bliska, bez interfejsu,
+        // kamera walki renderowana 3000x4000 z MSAA i zmniejszona do 1500x2000 (wygładzone krawędzie, tekstura z pełną ostrością).
+        IEnumerator PreviewStudioShot(string name,GameObject actor)
+        {
+            yield return new WaitForEndOfFrame();
+            var cam=matchCamera;if(!cam||!actor)yield break;
+            var skins=actor.GetComponentsInChildren<SkinnedMeshRenderer>();if(skins.Length==0)yield break;
+            var b=skins[0].bounds;foreach(var r in skins)b.Encapsulate(r.bounds);
+            const int W=1500,H=2000;
+            var big=new RenderTexture(W*2,H*2,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB){antiAliasing=4};
+            var small=new RenderTexture(W,H,0,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB);
+            var pos=cam.transform.position;var size=cam.orthographicSize;var target=cam.targetTexture;
+            cam.targetTexture=big;cam.orthographicSize=b.size.y*.56f;cam.transform.position=new Vector3(b.center.x,b.center.y,pos.z);cam.ResetAspect();cam.ResetProjectionMatrix();
+            cam.Render();
+            cam.targetTexture=target;cam.orthographicSize=size;cam.transform.position=pos;cam.ResetAspect();cam.ResetProjectionMatrix();
+            Graphics.Blit(big,small);
+            var previous=RenderTexture.active;RenderTexture.active=small;
+            var tex=new Texture2D(W,H,TextureFormat.RGB24,false);tex.ReadPixels(new Rect(0,0,W,H),0,0,false);tex.Apply(false);
+            RenderTexture.active=previous;
+            File.WriteAllBytes(Path.Combine(previewDirectory,name+".png"),tex.EncodeToPNG());
+            Destroy(tex);big.Release();small.Release();Destroy(big);Destroy(small);
+            Debug.Log("ARENA_KITS zdjecie "+name+" bounds="+b.size);
+        }
         IEnumerator PreviewKits(string who)
         {
             var shader=Resources.Load<Shader>("ComboFx/KitRecolor");var actor=actors[0];
             if(!shader||!actor){Debug.Log("ARENA_KITS brak shadera albo zawodnika");yield break;}
+            yield return PreviewStudioShot("00-stroj-zblizenie-"+who+"-0-oryginal",actor);
             var blit=new Material(shader);var renderers=actor.GetComponentsInChildren<Renderer>(true);
             var originals=new System.Collections.Generic.List<(Material mat,Texture tex,Texture metal,Texture2D mask)>();
             var masks=new System.Collections.Generic.Dictionary<Texture,Texture2D>();
@@ -190,7 +214,7 @@ namespace Braxhorn.Arena
                         else mat.SetTexture("_MetallicGlossMap",metal);
                     }
                 }
-                yield return PreviewWait(.4f);yield return PreviewShot("00-stroj-"+who+"-"+kit.name);
+                yield return PreviewWait(.4f);yield return PreviewShot("00-stroj-"+who+"-"+kit.name);yield return PreviewStudioShot("00-stroj-zblizenie-"+who+"-"+kit.name,actor);
                 // ten sam strój w ruchu (kopnięcie)
                 if(match!=null&&match.Press(0,Braxhorn.Arena.Domain.FightButton.HeavyKick)){yield return PreviewWait(.35f);yield return PreviewShot("00-stroj-"+who+"-"+kit.name+"-kopniecie");yield return FightPreviewUntil(()=>FightPreviewFree,4);}
             }
