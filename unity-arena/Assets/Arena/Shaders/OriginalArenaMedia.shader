@@ -62,6 +62,21 @@ Shader "Braxhorn/Original Arena Media"
                     float l=dot(c,float3(.2126,.7152,.0722));c=saturate(lerp(float3(l,l,l),c,1-.55*_BraxFocus));
                 }
                 else c=saturate((Source(i.uv)*_Brightness-.5)*_Contrast+.5);
+                // Warstwa .shade oryginału (nad areną, pod zawodnikami). W walce:
+                // radial-gradient(ellipse at center,transparent 45%,rgba(0,0,0,.14) 100%), linear-gradient(#0002,transparent 22%,transparent 88%,#0001);
+                // przy otwarciu combo: radial-gradient(ellipse at 50% 48%,transparent 18%,rgba(0,0,0,.34) 100%).
+                float2 t=i.tile;
+                if(_BraxOpening>.5)
+                {
+                    float r=length(float2((t.x-.5)/.5,(t.y-.48)/.52))*.70710678;
+                    c*=1-.34*saturate((r-.18)/.82);
+                }
+                else
+                {
+                    float r=length(float2((t.x-.5)/.5,(t.y-.5)/.5))*.70710678;
+                    float top=lerp(34.0/255,0,saturate(t.y/.22)),bottom=lerp(0,17.0/255,saturate((t.y-.88)/.12));
+                    c*=(1-.14*saturate((r-.45)/.55))*(1-top)*(1-bottom);
+                }
                 #ifndef UNITY_COLORSPACE_GAMMA
                 c=GammaToLinearSpace(c);
                 #endif
