@@ -8,7 +8,7 @@ namespace Braxhorn.Arena
     // SUPER COMBO - propozycja efektu (właściciel 2.12.2026: „Efektowne ma być… wyrenderować zdjęcia czy filmy
     // przed akceptacją”). Wyłączone w grze, dopóki właściciel nie zaakceptuje (ComboFxEnabled); podgląd w CI je włącza.
     // Skład: przygaszenie areny (skupienie na zawodnikach), świetliste powidoki atakującego, rozbłysk i fala
-    // w punkcie każdego trafienia serii, wstrząs kamery; ostatni cios mocniej. Bez zmian w regułach walki.
+    // w punkcie każdego trafienia serii, wstrząs kamery; ostatni cios mocniej. Czasy ciosów i serii zostają bez zmian (właściciel 2.12 02:50: czasy są ustalone).
     public sealed partial class NativeMatchPlayer
     {
         public static bool ComboFxEnabled;
@@ -18,19 +18,10 @@ namespace Braxhorn.Arena
         readonly List<ComboBurst> comboBursts=new List<ComboBurst>();
         Material comboGhostMaterial,comboBurstMaterial;MaterialPropertyBlock comboBlock;Mesh comboQuad;
         float comboFocus,comboShake,comboGhostClock;int comboHits;
-        readonly float[] comboLift=new float[2],comboLiftPower=new float[2],comboLiftTime=new float[2];float comboSlow;bool comboWasActive;
-        // Zwolnienie czasu po kończącym ciosie (tylko walka lokalna; pojedynek online ma własny zegar).
-        float ComboFxTimeScale()
-        {
-            if(!ComboFxEnabled||comboSlow<=0)return 1;
-            comboSlow-=Time.unscaledDeltaTime;return .3f;
-        }
-        static readonly int ComboFocusId=Shader.PropertyToID("_BraxFocus"),ComboColourId=Shader.PropertyToID("_Color"),ComboPhaseId=Shader.PropertyToID("_Phase"),ComboSeedId=Shader.PropertyToID("_Seed");
-        const float ComboGhostLife=.32f,ComboBurstLife=.34f;
-
+        readonly float[] comboLift=new float[2],comboLiftPower=new float[2],comboLiftTime=new float[2];bool comboWasActive;
         void ComboFxReset()
         {
-            comboFocus=0;comboShake=0;comboHits=0;comboBursts.Clear();Shader.SetGlobalFloat(ComboFocusId,0);comboSlow=0;comboWasActive=false;comboLift[0]=comboLift[1]=0;
+            comboFocus=0;comboShake=0;comboHits=0;comboBursts.Clear();Shader.SetGlobalFloat(ComboFocusId,0);comboWasActive=false;comboLift[0]=comboLift[1]=0;
             foreach(var g in comboGhosts)g.born=-10;
         }
         bool ComboFxReady()
@@ -60,7 +51,6 @@ namespace Braxhorn.Arena
             var style="push";foreach(var h in action.Hits.Values)if(h.Group==e.Group){style=ArenaMatch.ComboHitStyle(h);break;}
             var rise=style=="rise";
             if(e.Target>=0&&e.Target<2){comboLift[e.Target]=1;comboLiftPower[e.Target]=heavy?.5f:rise?.44f:.12f;comboLiftTime[e.Target]=heavy?.42f:rise?.32f:.2f;}
-            if(heavy)comboSlow=.5f;
             comboBursts.Add(new ComboBurst{at=ComboWorld(e.Point,-1),born=Time.unscaledTime,size=heavy?2.3f:1.35f,seed=comboHits*1.7f,colour=heavy?new Color(1,.95f,.7f):new Color(.62f,1,.38f)});
             if(heavy)comboBursts.Add(new ComboBurst{at=ComboWorld(e.Point,-1),born=Time.unscaledTime+.05f,size=3.4f,seed=comboHits*.9f,colour=new Color(.25f,.9f,.2f)});
         }
