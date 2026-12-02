@@ -103,7 +103,8 @@ namespace Braxhorn.Arena
         }
         // Dźwięk podłoża areny (oryginał: effectsFor(...).hitSFX - upadek .85/.88, kroki .11/1.3).
         public void PlaySurface(string key,float volume,float pitch){if(!paused&&Ready)Play(key,volume,pitch);}
-        static readonly bool ComboGruntsEnabled=false;
+        // stęki w combo (rzadkie, ciche - prośba właściciela 20:05) zostają; odrzucone tylko stroje
+        static readonly bool ComboGruntsEnabled=true;
         readonly int[] hurtSkip=new int[2];
         void Hurt(int side,string character,double time,bool fall)
         {

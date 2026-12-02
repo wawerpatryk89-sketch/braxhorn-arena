@@ -164,9 +164,8 @@ namespace Braxhorn.Arena
         // Finisher (właściciel 2.12 17:10: „efekt przy finisherze”), dodatek do oryginału bez zmiany czasów:
         // wstrząs ziemi tak silny jak otwarcie, ale krótszy i bardziej w pionie; arena na 0,45 s ciemnieje i rozmywa się;
         // większy kurz; wibracja telefonu.
-        // Właściciel 2.12 23:14: do APK „tylko i wyłącznie to, co ja zaakceptowałem”. Niezaakceptowane dodatki wyłączone
-        // (kod zostaje, włączyć dopiero po jego akceptacji): najazd kamery przy 1. ciosie combo, ślad pęknięć pod leżącym.
-        static readonly bool OpeningZoomEnabled=false,FinisherCrackEnabled=false;
+        // Właściciel 2.12 23:16: najazd kamery przy 1. ciosie combo i ślad pęknięć pod leżącym są zaakceptowane (nie odrzucał ich).
+        static readonly bool OpeningZoomEnabled=true,FinisherCrackEnabled=true;
         void FinisherAccent(Point2 point,int direction,int target)
         {
             var h=ArenaPxHeight;var w=ArenaPxWidth;var scale=Mathf.Clamp(h/500,.65f,1.5f);
