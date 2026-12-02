@@ -184,7 +184,7 @@ namespace Braxhorn.Arena
             var keys=new[]{KeyCode.J,KeyCode.K,KeyCode.U,KeyCode.I,KeyCode.L,KeyCode.Space,KeyCode.O,KeyCode.P};
             if(!spectating)for(var i=0;i<keys.Length;i++)if(Input.GetKeyDown(keys[i]))match.Press(0,(FightButton)i);
             var frameMs=previewStepMs>0?previewStepMs:Math.Min(100,Time.unscaledDeltaTime*1000);comboFrameMs=(float)frameMs;
-            match.Advance(ComboFxHold(frameMs));Present();
+            match.Advance(frameMs);Present();
             if(match.Phase==MatchPhase.Complete&&!resultApplied&&!BeginReplay())CompleteMatch();
         }
         void ReadInput()

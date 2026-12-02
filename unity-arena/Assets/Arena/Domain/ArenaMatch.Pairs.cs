@@ -46,7 +46,7 @@ namespace Braxhorn.Arena.Domain
             pair = new PairState { Attacker = a, Target = z, Data = data, Face = a.Face,
                 Alignment = (gap - desired) * a.Face / 2, FromCombo = fromCombo };
             holdMs = 0; ReleaseInputs();
-            foreach (var f in new[] { a, z }) { f.PushMs = f.StunMs = 0; f.Pressure.Reset(); f.ApproachingCombo = false; ResetGestures(f,SimulationMs+12000); }
+            foreach (var f in new[] { a, z }) { f.PushMs = f.StunMs = 0; f.Recoil = f.Lift = null; f.Height = 0; f.Pressure.Reset(); f.ApproachingCombo = false; ResetGestures(f,SimulationMs+12000); }
             Start(a, attack, true); Start(z, reaction, true); Emit("grab", a, z); return true;
         }
         bool BreakPair(MatchFighter requester)
@@ -86,6 +86,9 @@ namespace Braxhorn.Arena.Domain
                 var point = new Point2(z.X, ground ? Floor : Floor - ReferenceHeight * .65);
                 var hit = new CombatHit(new JObject { ["box"] = new JArray(0, 0, 0, 0), ["damage"] = damage, ["group"] = i });
                 Emit(ground ? "slam" : "hit", a, z, hit, new CombatContact(ground ? "body" : "head", point));
+                // Oryginał packageImpact: wstrząs przy każdym kontakcie rzutu; rzut kończący serię = finisher (z kurzem przy ziemi).
+                Emit("fx:package", a, z, new CombatHit(new JObject { ["box"] = new JArray(0, 0, 0, 0), ["damage"] = damage, ["group"] = (ground ? 1 : 0) | (e.FromCombo ? 2 : 0) }),
+                    new CombatContact(ground ? "body" : "head", ground ? new Point2(GroundImpactX(z), Floor) : point));
             }
             if (e.Time + 1e-8 < duration) return;
             pair = null;

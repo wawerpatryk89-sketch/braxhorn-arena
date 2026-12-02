@@ -176,10 +176,10 @@ namespace Braxhorn.Arena
                     FighterLook.Apply(true,studioReflection);yield return PreviewWait(.5f);yield return PreviewShot("00-wyglad-po-"+who);
                 }
                 yield return PreviewShot(Name("start"));
-                // Propozycja efektu SUPER COMBO: od pozycji startowych (miejsce na odpychanie), stały krok 1/30 s - film w prawdziwym tempie.
+                // Film combo (prezentacja jak w oryginale v271): od pozycji startowych, stały krok 1/30 s - film w prawdziwym tempie.
                 if(i<2&&match.Player.Configuration.Has("COMBO"))
                 {
-                    ComboFxEnabled=true;Braxhorn.Arena.Domain.ArenaMatch.ComboDrive=.08;previewStepMs=1000/30d;previewHits=0;
+                    previewStepMs=1000/30d;previewHits=0;
                     fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);yield return null;
                     if(match.Press(0,Braxhorn.Arena.Domain.FightButton.Combo))
                     {
@@ -193,7 +193,7 @@ namespace Braxhorn.Arena
                         previewReport.Add(who+";COMBO Z EFEKTEM;klatki="+frame+";trafienia="+previewHits+";rywal_x_koniec="+(match.Opponent.X/match.Width).ToString("0.000",System.Globalization.CultureInfo.InvariantCulture));
                     }
                     else previewReport.Add(who+";COMBO Z EFEKTEM;nie ruszyło");
-                    ComboFxEnabled=false;Braxhorn.Arena.Domain.ArenaMatch.ComboDrive=0;previewStepMs=0;
+                    previewStepMs=0;
                     yield return FightPreviewUntil(()=>FightPreviewFree,10);
                 }
                 // podejście na dystans ciosu
@@ -221,7 +221,7 @@ namespace Braxhorn.Arena
                         yield return FightPreviewUntil(()=>match.Player.Action!=action||!match.Player.Locked,6);
                         previewReport.Add(who+";"+label+(forward?"+PRZÓD":"")+";"+id+";trafienia="+previewHits+";bloki="+previewBlocks+";obrażenia="+previewDamage.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+";strefy="+previewRegions+";ciosy_w_animacji="+action.Hits.Count);
                     }
-                // COMBO bez efektu (jak w obecnym APK)
+                // COMBO z bliska (klatki przy każdym trafieniu)
                 var has=match.Player.Configuration.Has("COMBO");var combo=false;
                 yield return FightPreviewUntil(()=>FightPreviewFree,10);
                 fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);yield return null;
@@ -235,7 +235,7 @@ namespace Braxhorn.Arena
                     {if(previewHits!=last&&shots<8){last=previewHits;shots++;yield return PreviewShot(Name("COMBO-"+previewHits));}yield return null;}
                     yield return PreviewWait(.4f);yield return PreviewShot(Name("COMBO-koniec"));
                 }
-                previewReport.Add(who+";COMBO;"+(has?(combo?"jest":"nie ruszyło"):"BRAK W DANYCH")+";trafienia="+previewHits+";obrażenia="+previewDamage.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+";ciosy_w_animacji="+(has?match.Player.Configuration["COMBO"].Hits.Count:0)+";rodzaje="+(has?string.Join(",",System.Linq.Enumerable.Select(System.Linq.Enumerable.OrderBy(match.Player.Configuration["COMBO"].Hits,h=>h.Key),h=>h.Value.Group+":"+((string)h.Value.Source?["reactionStyle"]??"-")+">"+Braxhorn.Arena.Domain.ArenaMatch.ComboHitStyle(h.Value)+(h.Value.Bone!=null?"/"+h.Value.Bone:""))):"")+";dystans_startowy="+gap.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture));
+                previewReport.Add(who+";COMBO;"+(has?(combo?"jest":"nie ruszyło"):"BRAK W DANYCH")+";trafienia="+previewHits+";obrażenia="+previewDamage.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+";ciosy_w_animacji="+(has?match.Player.Configuration["COMBO"].Hits.Count:0)+";rodzaje="+(has?string.Join(",",System.Linq.Enumerable.Select(System.Linq.Enumerable.OrderBy(match.Player.Configuration["COMBO"].Hits,h=>h.Key),h=>h.Value.Group+":"+((string)h.Value.Source?["reactionStyle"]??"-")+(h.Value.Bone!=null?"/"+h.Value.Bone:""))):"")+";dystans_startowy="+gap.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture));
                 Debug.Log("ARENA_FIGHT_PREVIEW "+who+" done, report lines "+previewReport.Count);
                 File.WriteAllLines(Path.Combine(previewDirectory,"raport.csv"),previewReport);
                 yield return FightPreviewUntil(()=>FightPreviewFree,8);

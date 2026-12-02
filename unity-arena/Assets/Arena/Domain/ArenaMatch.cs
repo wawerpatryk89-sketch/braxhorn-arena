@@ -61,7 +61,18 @@ namespace Braxhorn.Arena.Domain
         internal int ComboSerial,ComboEndpoint;
         internal string ComboReactionKey;
         internal readonly HashSet<string> ComboUsed=new HashSet<string>();
+        // Oryginał v271 (scheduleComboRecoil/comboLiftStep): odepchnięcie i podrzut trafionego po każdym ciosie serii.
+        internal ComboMotion Recoil, Lift;
+        // Oryginał: comboLandingActor - kończący cios serii bez rzutu; lądowanie po FLY daje wstrząs finishera.
+        internal MatchFighter ComboLandingActor;
         internal MatchFighter(CombatConfiguration config) { Configuration = config ?? throw new ArgumentNullException(nameof(config)); }
+    }
+
+    internal sealed class ComboMotion
+    {
+        internal MatchFighter Actor;
+        internal int Serial, Direction;
+        internal double Elapsed, Duration, Distance, Height;
     }
 
     public readonly struct MatchEvent
@@ -98,14 +109,6 @@ namespace Braxhorn.Arena.Domain
     // logical screen, not Unity physics. Rendering is a read-only consumer.
     public sealed partial class ArenaMatch
     {
-        // Propozycja „SUPER COMBO” (właściciel 2.12.2026: „każdy cios odpycha przeciwnika”): po każdym czystym
-        // trafieniu serii obaj zawodnicy przesuwają się w stronę rywala o ComboDrive × wysokość postaci
-        // (atakujący wjeżdża w odpychanego, dystans ciosów zostaje). 0 = reguły oryginału v271 (testy zgodności).
-        public static double ComboDrive;
-        // Rodzaj ciosu serii: "rise" = w górę (wybija), "side" = boczny, "push" = prosty (odpycha).
-        // Z danych ciosu (reactionStyle); gdy ich brak - co trzeci cios serii wybija, żeby seria była mieszana.
-        public static string ComboHitStyle(CombatHit hit)
-        {var style=(string)hit.Source?["reactionStyle"];return style=="rise"||style=="side"?style:style==null&&hit.Group%3==1?"rise":"push";}
         public const double StepMs = 1000.0 / 60;
         public MatchFighter Player { get; }
         public MatchFighter Opponent { get; private set; }
@@ -140,6 +143,9 @@ namespace Braxhorn.Arena.Domain
         public int Countdown => Math.Max(1, 3 - (int)(phaseMs / 1000));
         public bool HoldingContact => holdMs > 0;
         public bool PairActive => pair != null || recovery != null || clinch;
+        // Oryginał: S.clinch.fromCombo (rzut kończący serię) i S.comboAftermath (odejście po rzucie).
+        public bool ComboFinishing => pair != null && pair.FromCombo;
+        public bool ComboAftermath => recovery != null;
 
         public ArenaMatch(CombatConfiguration player, CombatConfiguration opponent, Func<double> random,
             bool training = false, bool singleRound = false, double playerHp = 100,
@@ -263,6 +269,7 @@ namespace Braxhorn.Arena.Domain
                 f.LastAttackName=null;f.RepeatedAttackCount=0;
                 f.Hp = i == 0 && Round == 1 ? initialHp : 100; f.Energy = Training ? 100 : 0;
                 f.DownPhase = null; f.Height = f.StunMs = f.ProtectionMs = f.PushMs = f.PushSpeed = f.RecoilCooldown = f.KnockdownCooldown = f.RecoverMs = f.GrabProtection = 0;
+                f.Recoil = f.Lift = null; f.ComboLandingActor = null;
                 f.ComboUses = f.HeadReactions = f.BodyReactions = 0; f.ApproachingCombo = false; f.Pressure.Reset(); ResetGestures(f,18000);f.TauntVariant=f.AngerVariant=0; Idle(f);
             }
             Emit("three",Player);
@@ -297,6 +304,7 @@ namespace Braxhorn.Arena.Domain
             if (!Training) { RemainingSeconds = Math.Max(0, RemainingSeconds - dt / 1000); if (RemainingSeconds < 1e-8) RemainingSeconds = 0; }
             if (pair != null) { AdvancePair(dt); return; }
             if(clinch){AdvanceClinch(dt);CheckEnd();return;}
+            ComboMotionStep(dt);
             AdvanceGestures(dt);
             foreach (var controller in cpu) controller?.Tick(dt);
             foreach (var f in fighters)
@@ -440,7 +448,7 @@ namespace Braxhorn.Arena.Domain
             }
             if (combo) a.CleanComboGroups.Add(e.Hit.Group);
             if (z.Hp <= 0) Down(z, "KO");
-            else if (launch && z.Configuration.Has("FLY") && e.Action.Source["pairedFinisher"] == null) Launch(z, combo && finisher && ComboDrive > 0);
+            else if (launch && z.Configuration.Has("FLY") && e.Action.Source["pairedFinisher"] == null) Launch(z);
             else
             {
                 var tier = push || e.Hit.Damage >= 13 ? 3 : e.Hit.Damage >= 9 ? 2 : 1;
@@ -452,16 +460,15 @@ namespace Braxhorn.Arena.Domain
                 else reaction=Reaction(z,fallback,e.Contact.Region,out rate);
                 Start(z, reaction, true); z.ReactionRate = rate;
                 if(onset>0)z.Clock.Seek(z.Action.Starts[onset]);
-                if(combo&&ComboDrive>0)
-                {
-                    // cios w górę (podbródkowy, kolano) głównie wybija w powietrze - mniej odpycha; prosty i boczny odpychają
-                    var away=Math.Sign(z.X-a.X);if(away==0)away=a.Face;var speed=away*WorldHeight*ComboDrive*(ComboHitStyle(e.Hit)=="rise"?.4:1)/.14;
-                    z.PushMs=140;z.PushSpeed=speed;a.PushMs=140;a.PushSpeed=speed;
-                }
                 if (!combo && z.RecoilCooldown <= 0) Recoil(z, e.Hit.Damage, push);
             }
             Emit("hit", a, z, e.Hit, e.Contact,e.Action.Id);
-            if (combo && e.Action.Source["pairedFinisher"] != null && a.ActionId == "COMBO" && z.Hp > 0)
+            var paired = combo && e.Action.Source["pairedFinisher"] != null;
+            // Oryginał (damage): kończący cios serii bez rzutu - lądowanie trafionego po FLY to finisher.
+            if (combo && finisher && !paired) z.ComboLandingActor = a;
+            // Oryginał: comboImpactShake w damage()/contactFeedback dla zwykłych ciosów (nie w trakcie serii COMBO).
+            if (!combo) Emit("fx:hit", a, z, new CombatHit(new JObject { ["box"] = new JArray(0, 0, 0, 0), ["damage"] = e.Hit.Damage, ["group"] = launch ? 2 : push ? 1 : 0 }), e.Contact, e.Action.Id);
+            if (paired && a.ActionId == "COMBO" && z.Hp > 0)
             {
                 if (e.Hit.Group == 0)
                 {
@@ -470,8 +477,11 @@ namespace Braxhorn.Arena.Domain
                     holdMs = 800;
                 }
                 var required = e.Action.Source["pairedRequiredGroups"]?.Values<int>().ToArray() ?? new[] { 0, 1, 2 };
-                if (required.All(g => a.CleanComboGroups.Contains(g))) { a.PendingPair = (string)e.Action.Source["pairedFinisher"]; a.PendingPairFrame = a.Clock.Frame + 6; }
+                if (required.All(g => a.CleanComboGroups.Contains(g))) { z.Recoil = null; a.PendingPair = (string)e.Action.Source["pairedFinisher"]; a.PendingPairFrame = a.Clock.Frame + 6; }
+                else ScheduleComboRecoil(a, z, e.Action, e.Hit);
             }
+            // Oryginał (comboContactAccent): pierwszy cios serii - wstrząs otwarcia i przygaszenie areny.
+            if (paired) Emit("fx:comboContact", a, z, e.Hit, e.Contact, e.Action.Id);
         }
         string Reaction(MatchFighter f, string fallback, string region, out double? rate)
         {
@@ -497,15 +507,14 @@ namespace Braxhorn.Arena.Domain
         }
         void Down(MatchFighter f, string phase)
         {
-            f.DownPhase = phase; f.Height = f.StunMs = f.PushMs = 0; f.Buffered = null; f.Pressure.Reset();
+            f.DownPhase = phase; f.Height = f.StunMs = f.PushMs = 0; f.Buffered = null; f.Pressure.Reset(); f.Lift = null;
             Start(f, f.Configuration.Has(phase) ? phase : "FALL", true);
         }
-        // far: kończący cios SUPER COMBO (propozycja) - rywal odlatuje aż pod ścianę areny.
-        void Launch(MatchFighter f, bool far = false)
+        void Launch(MatchFighter f)
         {
             Down(f, "FLY"); var seconds = f.Clock.RemainingMs(i => Tempo(f, i)) / 1000;
             var natural = f.Face * f.Action.RootTravel * Scale * f.Action.Scale; var direction = -f.Face;
-            var limits = Limits(f); var destination = far ? (direction > 0 ? limits.max : limits.min) : Clamp(f.X + direction * WorldHeight * 2.5, limits.min, limits.max);
+            var limits = Limits(f); var destination = Clamp(f.X + direction * WorldHeight * 2.5, limits.min, limits.max);
             f.PushMs = seconds * 1000; f.PushSpeed = direction * Math.Max(0, (destination - f.X - natural) * direction) / seconds;
         }
         void AdvanceDown(MatchFighter f)
@@ -514,7 +523,16 @@ namespace Braxhorn.Arena.Domain
             var phase = f.DownPhase; f.X += f.Face * f.Action.RootTravel * Scale * f.Action.Scale;
             var next = f.Hp <= 0 && phase != "FLY" ? "KO_HOLD" : phase switch
             { "FALL" => "LAND", "LAND" => "DOWN", "DOWN" => "GETUP", "THROW_DOWN" => "GETUP", "FLY" => "FLY_LAND", "FLY_LAND" => "FLY_DOWN", "FLY_DOWN" => "GETUP", _ => null };
-            if (next != null) { if(phase=="FALL"||phase=="FLY")QueueGesture(Other(f),"AUTO_JOY"); f.DownPhase = next; if (next != "FLY_LAND") f.PushMs = 0; Start(f, next, true); return; }
+            if (next != null)
+            {
+                if(phase=="FALL"||phase=="FLY")
+                {
+                    // Oryginał: lądowanie po kończącym ciosie serii - bez radości rywala, wstrząs finishera i kurz.
+                    var landing = phase == "FLY" && f.ComboLandingActor != null;
+                    if (!landing) QueueGesture(Other(f),"AUTO_JOY");
+                    else { var actor = f.ComboLandingActor; f.ComboLandingActor = null; Emit("fx:comboLanding", actor, f, null, new CombatContact("body", new Point2(GroundImpactX(f), Floor))); }
+                }
+                f.DownPhase = next; if (next != "FLY_LAND") f.PushMs = 0; Start(f, next, true); return; }
             if(phase=="GETUP")QueueGesture(f,"AUTO_ANGER");
             f.DownPhase = null; f.StunMs = 0; f.KnockdownCooldown = 3500; f.ProtectionMs = 350; Idle(f);
         }

@@ -65,6 +65,60 @@ namespace Braxhorn.Arena.Domain
             z.ComboUsed.Add(selected);z.ComboEndpoint=endpoint;z.ComboReactionKey=selected;
             onset=Math.Max(0,Math.Min(endpoint-2,8));rate=((endpoint-onset)/60d)/Math.Max(.18,seconds);return selected;
         }
+        // Oryginał v271 scheduleComboRecoil: po czystym ciosie serii (zanim połączą się wszystkie grupy wymagane do rzutu)
+        // trafiony odjeżdża o showcaseTravel[grupa] × wysokość postaci / masa, w czasie do następnego ciosu; cios z showcaseLift podrzuca.
+        static readonly Dictionary<string,double> ComboMass=new Dictionary<string,double>{["BEAR"]=1.35,["KROV"]=1.2,["BRAX"]=1.1,["NYXA"]=1,["VEXA"]=.95,["NINA"]=.9,["DANNY"]=1,["DEMON"]=1.08};
+        void ScheduleComboRecoil(MatchFighter a,MatchFighter z,CombatAction c,CombatHit hit)
+        {
+            var seen=new HashSet<int>();int? nextFrame=null;
+            foreach(var h in c.Hits.OrderBy(h=>h.Key))
+            {
+                if(!seen.Add(h.Value.Group))continue; // pierwsza klatka każdej grupy (comboTimeline.contacts)
+                if(h.Value.Group!=hit.Group&&!a.CleanComboGroups.Contains(h.Value.Group)){nextFrame=h.Key;break;}
+            }
+            if(nextFrame==null||z.DownPhase!=null)return;
+            var mass=ComboMass.TryGetValue(z.Configuration.Character,out var m)?m:1;
+            var travel=c.Source["showcaseTravel"] is JArray table&&hit.Group>=0&&hit.Group<table.Count&&table[hit.Group].Type!=JTokenType.Null
+                ?(double)table[hit.Group]:System.Text.RegularExpressions.Regex.IsMatch(hit.Bone??"","Foot|Leg")?.038:.026;
+            var frame=Math.Min(a.Clock.Frame,c.Starts.Length-1);
+            var until=(c.Starts[nextFrame.Value]-(c.Starts[frame]+a.Clock.FrameMs))/Tempo(a,a.Clock.Frame);
+            z.Recoil=new ComboMotion{Actor=a,Serial=a.Serial,Duration=Math.Max(90,Math.Min(220,until*.55)),Distance=ReferenceHeight*travel/mass,Direction=a.Face};
+            var lift=c.Source["showcaseLift"] as JObject;
+            if(lift!=null&&(int?)lift["group"]==hit.Group&&until>180)
+                z.Lift=new ComboMotion{Actor=a,Serial=a.Serial,Duration=Math.Min(460,until*.82),Height=(double)lift["height"]/Math.Sqrt(mass)};
+        }
+        // Oryginał v271 comboRecoilStep + comboLiftStep (gładkie odjechanie bez cofania, podrzut po paraboli).
+        void ComboMotionStep(double dt)
+        {
+            foreach(var f in fighters)
+            {
+                var e=f.Recoil;
+                if(e!=null)
+                {
+                    if(f.DownPhase!=null||f.Hp<=0||e.Actor.ActionId!="COMBO"||e.Actor.Serial!=e.Serial||e.Actor.StunMs>0)f.Recoil=null;
+                    else
+                    {
+                        double Ease(double t){var u=Math.Min(1,t/e.Duration);return u*u*(3-2*u);}
+                        var before=Ease(e.Elapsed);e.Elapsed=Math.Min(e.Duration,e.Elapsed+dt);
+                        var bounds=Limits(f);var next=f.X+e.Direction*e.Distance*(Ease(e.Elapsed)-before);
+                        // Zmieniająca się poza może już wystawać za krawędź: nigdy nie cofaj odepchnięcia w stronę ciosu.
+                        f.X=e.Direction>0?Math.Max(f.X,Math.Min(bounds.max,next)):Math.Min(f.X,Math.Max(bounds.min,next));
+                        if(e.Elapsed>=e.Duration)f.Recoil=null;
+                    }
+                }
+                var l=f.Lift;if(l==null)continue;
+                if(f.DownPhase!=null){f.Lift=null;f.Height=0;continue;}
+                l.Elapsed=Math.Min(l.Duration,l.Elapsed+dt);var p=l.Elapsed/l.Duration;f.Height=l.Height*4*p*(1-p)*ReferenceHeight;
+                if(p>=1){f.Lift=null;f.Height=0;}
+            }
+        }
+        // Oryginał groundImpactPoint: środek ramki postaci na podłodze.
+        double GroundImpactX(MatchFighter f)
+        {
+            var c=f.Action;if(c.Boxes.Length==0)return f.X;
+            var b=c.Boxes[Math.Min(f.Clock.Frame,c.Boxes.Length-1)];
+            return f.X+f.Face*((b[0]+b[2])/2-c.PivotAt(f.Clock.Frame))*Scale*c.Scale;
+        }
         bool HoldComboReaction(MatchFighter f)
         {
             var a=f.ComboOwner;
