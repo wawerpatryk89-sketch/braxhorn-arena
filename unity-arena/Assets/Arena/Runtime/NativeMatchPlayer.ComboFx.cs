@@ -29,7 +29,7 @@ namespace Braxhorn.Arena
 
         void ComboFxReset()
         {
-            stageShake=null;finisherCam=null;finisherHoldMs=0;finisherShown=false;flashLeft=0;camFocus=0;PresentStage(0,0,1,false,0);comboDust.Clear();crackList.Clear();
+            stageShake=null;finisherCam=null;finisherHoldMs=0;finisherShown=false;flashLeft=0;camFocus=0;PresentStage(0,0,1,false,0);comboDust.Clear();crackList.Clear();surfaceParticles.Clear();scrapeLastX[0]=scrapeLastX[1]=double.NaN;
             for(var i=0;i<2;i++)LimbShadowClear(limbShadows[i]);
         }
 
@@ -361,6 +361,7 @@ namespace Braxhorn.Arena
             }
             for(var i=0;i<2;i++)LimbShadowUpdate(i);
             DrawCracks();
+            DrawSurface(dt);
             DrawDust();
             for(var i=0;i<2;i++)DrawLimbShadows(i);
         }

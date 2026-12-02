@@ -529,6 +529,8 @@ namespace Braxhorn.Arena.Domain
                 {
                     // Oryginał: lądowanie po kończącym ciosie serii - bez radości rywala, wstrząs finishera i kurz.
                     var landing = phase == "FLY" && f.ComboLandingActor != null;
+                    // Oryginał: upadek na ziemię - efekt materiału areny (pył, śnieg, woda…) w punkcie upadku.
+                    Emit("fx:ground", Other(f), f, new CombatHit(new JObject { ["box"] = new JArray(0, 0, 0, 0), ["damage"] = phase == "FLY" ? 1.25 : 1, ["group"] = 0 }), new CombatContact("body", new Point2(GroundImpactX(f), Floor)));
                     if (!landing) QueueGesture(Other(f),"AUTO_JOY");
                     else { var actor = f.ComboLandingActor; f.ComboLandingActor = null; Emit("fx:comboLanding", actor, f, null, new CombatContact("body", new Point2(GroundImpactX(f), Floor))); }
                 }

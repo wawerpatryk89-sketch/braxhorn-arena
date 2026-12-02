@@ -75,6 +75,8 @@ namespace Braxhorn.Arena
             if(e.Kind=="slam"&&arena?.surface?["hitSFX"] is Newtonsoft.Json.Linq.JObject surface)
                 Play((string)surface["clip"],(float?)surface["volume"]??.85f,(float?)surface["pitch"]??.88f);
         }
+        // Dźwięk podłoża areny (oryginał: effectsFor(...).hitSFX - upadek .85/.88, kroki .11/1.3).
+        public void PlaySurface(string key,float volume,float pitch){if(!paused&&Ready)Play(key,volume,pitch);}
         void Hurt(int side,string character,double time,bool fall)
         {
             if(time-hurtTime[side]<(fall?240:180))return;

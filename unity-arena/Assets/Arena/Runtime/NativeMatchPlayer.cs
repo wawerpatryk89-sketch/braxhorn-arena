@@ -241,6 +241,7 @@ namespace Braxhorn.Arena
                 HudEvent(e);
                 if(previewDirectory!=null)FightPreviewEvent(e);
                 ComboFxEvent(e);
+                SurfaceEvent(e);
                 if(!match.Training&&(e.Kind=="hit"||e.Kind=="slam"||e.Kind=="swing"||e.Kind=="block"||e.Kind=="step"||e.Kind=="land"))replay.Sound(e);
                 if(e.Kind.StartsWith("objective:",StringComparison.Ordinal))NoteChallenge(e.Kind.Substring(10));
                 if(e.Kind=="hit"||e.Kind=="slam")status.text="TRAFIENIE · "+Display(match.Fighter(e.Actor).Configuration.Character)+" · "+e.Region+" · "+e.Damage;
