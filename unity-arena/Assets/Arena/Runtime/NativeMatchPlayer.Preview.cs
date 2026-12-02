@@ -184,10 +184,11 @@ namespace Braxhorn.Arena
                     if(match.Press(0,Braxhorn.Arena.Domain.FightButton.Combo))
                     {
                         var frame=0;var after=0;
-                        while(frame<330&&after<45)
+                        // nagrywaj do końca rzutu kończącego serię i jeszcze 2 s (wstrząs, kurz, wstawanie)
+                        while(frame<420&&after<60)
                         {
                             yield return PreviewShot("fx-"+who+"-"+(frame++).ToString("D3"));
-                            var busy=match.Player.ActionId=="COMBO"||match.Player.ComboApproach||match.Opponent.DownPhase!=null||match.Opponent.Height>0;
+                            var busy=match.Player.ActionId=="COMBO"||match.Player.ComboApproach||match.ComboFinishing||match.Opponent.DownPhase!=null||match.Opponent.Height>0;
                             if(!busy)after++;yield return null;
                         }
                         previewReport.Add(who+";COMBO Z EFEKTEM;klatki="+frame+";trafienia="+previewHits+";rywal_x_koniec="+(match.Opponent.X/match.Width).ToString("0.000",System.Globalization.CultureInfo.InvariantCulture));
