@@ -87,7 +87,7 @@ namespace Braxhorn.Arena.Domain
                 var hit = new CombatHit(new JObject { ["box"] = new JArray(0, 0, 0, 0), ["damage"] = damage, ["group"] = i });
                 Emit(ground ? "slam" : "hit", a, z, hit, new CombatContact(ground ? "body" : "head", point));
                 // Oryginał packageImpact: wstrząs przy każdym kontakcie rzutu; rzut kończący serię = finisher (z kurzem przy ziemi).
-                Emit("fx:package", a, z, new CombatHit(new JObject { ["box"] = new JArray(0, 0, 0, 0), ["damage"] = damage, ["group"] = (ground ? 1 : 0) | (e.FromCombo ? 2 : 0) }),
+                Emit("fx:package", a, z, new CombatHit(new JObject { ["box"] = new JArray(0, 0, 0, 0), ["damage"] = damage, ["group"] = (ground ? 1 : 0) | (e.FromCombo ? 2 : 0) | (i == contacts.Count - 1 ? 4 : 0) }),
                     new CombatContact(ground ? "body" : "head", ground ? new Point2(GroundImpactX(z), Floor) : point));
             }
             if (e.Time + 1e-8 < duration) return;

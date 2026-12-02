@@ -178,13 +178,14 @@ namespace Braxhorn.Arena
             UpdateTournaments();
             if(UpdateDuel())return;
             if(loading||match==null)return;
-            if(replay.Active){UpdateReplay();return;}
+            if(replay.Active){if(stageShake!=null||finisherCam!=null)ComboFxReset();UpdateReplay();return;}
             if(arenaMedia.Error!=null&&error!=arenaMedia.Error){error=arenaMedia.Error;Pause(true);status.text=error;}
             if(Input.GetKeyDown(KeyCode.Escape))TogglePause();ReadInput();
             var keys=new[]{KeyCode.J,KeyCode.K,KeyCode.U,KeyCode.I,KeyCode.L,KeyCode.Space,KeyCode.O,KeyCode.P};
             if(!spectating)for(var i=0;i<keys.Length;i++)if(Input.GetKeyDown(keys[i]))match.Press(0,(FightButton)i);
             var frameMs=previewStepMs>0?previewStepMs:Math.Min(100,Time.unscaledDeltaTime*1000);comboFrameMs=(float)frameMs;
-            match.Advance(frameMs);Present();
+            var simMs=frameMs;if(finisherHoldMs>0){var held=Math.Min(finisherHoldMs,simMs);finisherHoldMs-=held;simMs-=held;} // zatrzymanie klatki przy finisherze
+            match.Advance(simMs);Present();
             if(match.Phase==MatchPhase.Complete&&!resultApplied&&!BeginReplay())CompleteMatch();
         }
         void ReadInput()
