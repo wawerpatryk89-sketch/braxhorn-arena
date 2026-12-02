@@ -66,7 +66,7 @@ namespace Braxhorn.Arena
                 mask[i]=new Color32((byte)(fabric?255:0),255,0,255);
             }
             var tex=new Texture2D(N,N,TextureFormat.RGBA32,false,true){name="Kit mask",wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
-            tex.SetPixels32(mask);tex.Apply(false,true);return tex;
+            tex.SetPixels32(mask);tex.Apply(false,false);return tex;
         }
         static void Raster(Vector2 a,Vector2 b,Vector2 c,bool[] target,int N)
         {
