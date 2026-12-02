@@ -78,14 +78,17 @@ namespace Braxhorn.Arena
         }
         // Dźwięk podłoża areny (oryginał: effectsFor(...).hitSFX - upadek .85/.88, kroki .11/1.3).
         public void PlaySurface(string key,float volume,float pitch){if(!paused&&Ready)Play(key,volume,pitch);}
+        readonly int[] hurtSkip=new int[2];
         void Hurt(int side,string character,double time,bool fall)
         {
             if(time-hurtTime[side]<(fall?240:180))return;
+            // właściciel 20:05: „nie za dużo… co któryś cios delikatny stęk” - w serii co trzeci cios (1., 4.) i upadek, ciszej
+            if(!fall&&hurtSkip[side]++%3!=0)return;
             // bez przesuwania wysokości per zawodnik (brzmiało jak z kreskówki) - tylko lekka naturalna zmienność
             var female=character=="NYXA"||character=="VEXA"||character=="NINA";
             var kind=fall?1:0;var n=hurtCount[side,kind];
             var key="grunt-"+(female?"female":"male")+"-"+(fall?"fall":(n%4+1).ToString());
-            if(Play(key,fall?.8f:.76f,1+(n%3-1)*.02f,fighterVoices[side])){hurtCount[side,kind]++;hurtTime[side]=time;}
+            if(Play(key,fall?.6f:.45f,1+(n%3-1)*.02f,fighterVoices[side])){hurtCount[side,kind]++;hurtTime[side]=time;}
         }
         bool Play(string key,float volume,float pitch=1,AudioSource channel=null,bool remote=false)
         {
@@ -105,7 +108,7 @@ namespace Braxhorn.Arena
         }
         public void Stop()
         {if(announcer)announcer.Stop();foreach(var s in fighterVoices)if(s)s.Stop();foreach(var s in pool)if(s)s.Stop();}
-        public void ResetMatch(){Stop();for(var i=0;i<2;i++){hurtCount[i,0]=hurtCount[i,1]=0;hurtTime[i]=double.NegativeInfinity;}paused=false;}
+        public void ResetMatch(){Stop();for(var i=0;i<2;i++){hurtCount[i,0]=hurtCount[i,1]=0;hurtSkip[i]=0;hurtTime[i]=double.NegativeInfinity;}paused=false;}
         public void SetPaused(bool value){paused=value;if(value)Stop();}
         public void Mute(bool value){muted=value;if(value)Stop();}
         void OnDestroy(){disposed=true;Stop();foreach(var clip in clips.Values)Destroy(clip);clips.Clear();}
