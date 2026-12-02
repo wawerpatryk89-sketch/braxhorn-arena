@@ -75,7 +75,8 @@ namespace Braxhorn.Arena
             if(paused||!Ready)return;
             if(e.Kind=="three"||e.Kind=="two"||e.Kind=="one"||e.Kind=="fight")
             {Play(e.Kind,.94f,1,announcer);if(e.Kind=="fight")Play("gong",.5f);return;}
-            if(e.Kind=="step"){Play("step",.17f,UnityEngine.Random.Range(.98f,1.02f));return;}
+            // Kroki wyłączone - właściciel 2.12 22:13: „nie chcę tego głosu stuku puku”. Chodzenie bez dźwięku.
+            if(e.Kind=="step")return;
             if(e.Kind=="land"){Play("land",.48f);return;}
             // Głosy trafionych tylko w combo (oryginał: vocal tylko w comboContactAccent i w rzucie kończącym serię; właściciel 18:59).
             // Stare nagrania wyrzucone (właściciel 19:59), nowe: Resources/FightVoices (AUTORZY.txt).
