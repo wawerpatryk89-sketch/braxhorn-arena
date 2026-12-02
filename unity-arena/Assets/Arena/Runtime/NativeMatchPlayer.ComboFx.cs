@@ -76,13 +76,13 @@ namespace Braxhorn.Arena
             else if(comboClock<comboContextUntil&&comboOwner>=0&&e.Kind=="slam"&&e.Actor==comboOwner)
             {ComboFxFinisher(ComboWorld(e.Point,-1),e.Target);comboContextUntil=comboClock+2.5f;}
             else if(comboClock<comboContextUntil&&comboOwner>=0&&e.Kind=="land"&&e.Actor!=comboOwner&&e.Actor>=0&&e.Actor<2&&actors[e.Actor])
-            {ComboFxFinisher(actors[e.Actor].transform.position+new Vector3(0,.4f,-1),e.Actor);comboContextUntil=0;}
+            {ComboFxFinisher(actors[e.Actor].transform.position+new Vector3(0,.4f,-1),e.Actor,false);comboContextUntil=0;}
         }
         // Finisher: mocny wstrząs, drganie ziemi, błysk i fala kurzu po podłodze pod rywalem.
-        void ComboFxFinisher(Vector3 at,int target)
+        void ComboFxFinisher(Vector3 at,int target,bool flash=true)
         {
             comboShake=1;comboQuake=1;comboFocusHold=comboClock+1;comboHitStop=Math.Max(comboHitStop,200);
-            ComboFxBurst(at,1.25f,.24f,ComboFlash);
+            if(flash)ComboFxBurst(at,.85f,.22f,ComboFlash);
             var ground=target>=0&&target<2&&actors[target]?actors[target].transform.position:at;ground.y=.04f;ground.z=-1;
             ComboFxBurst(ground,1,.45f,ComboDust,3.2f);
             ComboFxBurst(ground,1,.55f,ComboDust*.6f,4.6f,.07f);
@@ -105,12 +105,12 @@ namespace Braxhorn.Arena
                 var now=limb.position;var last=comboLimbLast[side][n];comboLimbLast[side][n]=now;
                 if(!on||comboPuffs.Count>=140)continue;
                 var travel=(now-last).magnitude;if(travel/dt<5f)continue; // tylko szybki ruch ciosu
-                var steps=Mathf.Clamp(Mathf.CeilToInt(travel/.09f),1,6);
+                var steps=Mathf.Clamp(Mathf.CeilToInt(travel/.14f),1,4);
                 for(var j=0;j<steps;j++)
                 {
                     var at=Vector3.Lerp(last,now,(j+.5f)/steps);at.z=.4f; // za zawodnikami - mgła nie zasłania twarzy
                     var seed=(comboPuffs.Count*7.31f+n*3.1f+comboClock*13)%100;
-                    comboPuffs.Add(new ComboPuff{at=at,drift=new Vector3((Mathf.Repeat(seed,1)-.5f)*.3f,.25f,0),born=comboClock-j*dt/steps,life=.5f,size=.16f+Mathf.Min(.14f,travel*.25f),seed=seed});
+                    comboPuffs.Add(new ComboPuff{at=at,drift=new Vector3((Mathf.Repeat(seed,1)-.5f)*.3f,.25f,0),born=comboClock-j*dt/steps,life=.36f,size=.1f+Mathf.Min(.07f,travel*.15f),seed=seed});
                 }
             }
         }
@@ -144,8 +144,8 @@ namespace Braxhorn.Arena
             {
                 var puff=comboPuffs[b];var age=comboClock-puff.born;
                 if(age>puff.life){comboPuffs.RemoveAt(b);continue;}
-                var k=age/puff.life;comboBlock.Clear();comboBlock.SetColor(ComboColourId,new Color(.86f,.88f,.9f,.55f));comboBlock.SetFloat(ComboPhaseId,k);comboBlock.SetFloat(ComboSeedId,puff.seed);
-                var size=puff.size*(1+k*1.6f);
+                var k=age/puff.life;comboBlock.Clear();comboBlock.SetColor(ComboColourId,new Color(.74f,.76f,.8f,.26f));comboBlock.SetFloat(ComboPhaseId,k);comboBlock.SetFloat(ComboSeedId,puff.seed);
+                var size=puff.size*(1+k*1.1f);
                 Graphics.DrawMesh(comboQuad,Matrix4x4.TRS(puff.at+puff.drift*age,Quaternion.Euler(0,0,puff.seed*57),Vector3.one*size),comboSmokeMaterial,layer,matchCamera,0,comboBlock,false,false);
             }
             comboShake=Mathf.MoveTowards(comboShake,0,dt*3.6f);comboQuake=Mathf.MoveTowards(comboQuake,0,dt/.7f);

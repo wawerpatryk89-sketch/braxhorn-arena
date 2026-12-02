@@ -18,7 +18,7 @@ Shader "Braxhorn/Combo Burst"
             {
                 // krótki błysk: jasny środek gaśnie szybko, cienki pierścień rozchodzi się na zewnątrz
                 float r=length(i.uv),t=saturate(_Phase),fade=1-t;
-                float core=smoothstep(lerp(.45,.1,t),0,r)*fade*fade*1.6;
+                float core=smoothstep(lerp(.35,.08,t),0,r)*fade*fade*1.1;
                 float ring=smoothstep(.06,0,abs(r-lerp(.15,.95,sqrt(t))))*fade*.8;
                 return fixed4(_Color.rgb*(core+ring),1);
             }

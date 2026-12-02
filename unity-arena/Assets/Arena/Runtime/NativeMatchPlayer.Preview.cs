@@ -179,7 +179,7 @@ namespace Braxhorn.Arena
                 // Propozycja efektu SUPER COMBO: od pozycji startowych (miejsce na odpychanie), stały krok 1/30 s - film w prawdziwym tempie.
                 if(i<2&&match.Player.Configuration.Has("COMBO"))
                 {
-                    ComboFxEnabled=true;Braxhorn.Arena.Domain.ArenaMatch.ComboDrive=.16;previewStepMs=1000/30d;previewHits=0;
+                    ComboFxEnabled=true;Braxhorn.Arena.Domain.ArenaMatch.ComboDrive=.08;previewStepMs=1000/30d;previewHits=0;
                     fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);yield return null;
                     if(match.Press(0,Braxhorn.Arena.Domain.FightButton.Combo))
                     {
