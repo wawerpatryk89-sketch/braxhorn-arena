@@ -13,15 +13,18 @@ namespace Braxhorn.Arena
     {
         public static bool ComboFxEnabled;
         sealed class ComboGhost {public Mesh[] meshes;public Matrix4x4[] matrices;public int count;public float born;}
-        struct ComboBurst {public Vector3 at;public float born,size,seed;public Color colour;}
+        struct ComboBurst {public Vector3 at;public float born,size,seed,wide;public Color colour;}
         readonly List<ComboGhost> comboGhosts=new List<ComboGhost>();
         readonly List<ComboBurst> comboBursts=new List<ComboBurst>();
         Material comboGhostMaterial,comboBurstMaterial;MaterialPropertyBlock comboBlock;Mesh comboQuad;
         float comboFocus,comboShake,comboGhostClock;int comboHits;
         readonly float[] comboLift=new float[2],comboLiftPower=new float[2],comboLiftTime=new float[2];bool comboWasActive;
+        static readonly int ComboFocusId=Shader.PropertyToID("_BraxFocus"),ComboColourId=Shader.PropertyToID("_Color"),ComboPhaseId=Shader.PropertyToID("_Phase"),ComboSeedId=Shader.PropertyToID("_Seed");
+        const float ComboGhostLife=.32f,ComboBurstLife=.34f;
+
         void ComboFxReset()
         {
-            comboFocus=0;comboShake=0;comboHits=0;comboBursts.Clear();Shader.SetGlobalFloat(ComboFocusId,0);comboWasActive=false;comboLift[0]=comboLift[1]=0;
+            comboFocus=0;comboShake=0;comboQuake=0;comboFocusHold=0;comboOwner=-1;comboContextUntil=0;comboHits=0;comboBursts.Clear();Shader.SetGlobalFloat(ComboFocusId,0);comboWasActive=false;comboLift[0]=comboLift[1]=0;
             foreach(var g in comboGhosts)g.born=-10;
         }
         bool ComboFxReady()
@@ -37,22 +40,46 @@ namespace Braxhorn.Arena
         Vector3 ComboWorld(Point2 point,float z)
         {var world=3.25/640/match.Scale;return new Vector3((float)((point.X-match.Width/2)*world),(float)((match.Floor-point.Y)*world),z);}
 
-        // Zdarzenie walki: trafienie w trakcie COMBO.
+        // Zdarzenia walki: trafienia serii oraz FINISHER - kończący cios, rzut albo łamanie po serii i upadek wyrzuconego rywala.
+        int comboOwner=-1;float comboContextUntil,comboQuake,comboFocusHold;
         void ComboFxEvent(MatchEvent e)
         {
-            if(!ComboFxEnabled||match==null||e.Action!="COMBO"||(e.Kind!="hit"&&e.Kind!="slam")||!ComboFxReady())return;
-            comboHits++;
-            var action=match.Fighter(e.Actor).Configuration["COMBO"];var final=(int?)action.Source["finisherGroup"];
-            if(final==null){var top=0;foreach(var h in action.Hits.Values)top=Math.Max(top,h.Group);final=top;}
-            var last=e.Group>=final.Value;
-            var heavy=last||e.Kind=="slam";
-            comboShake=Mathf.Max(comboShake,heavy?1:.62f);
-            // mieszane reakcje: cios w górę wybija rywala w powietrze, prosty/boczny tylko podrywa i odpycha
-            var style="push";foreach(var h in action.Hits.Values)if(h.Group==e.Group){style=ArenaMatch.ComboHitStyle(h);break;}
-            var rise=style=="rise";
-            if(e.Target>=0&&e.Target<2){comboLift[e.Target]=1;comboLiftPower[e.Target]=heavy?.5f:rise?.44f:.12f;comboLiftTime[e.Target]=heavy?.42f:rise?.32f:.2f;}
-            comboBursts.Add(new ComboBurst{at=ComboWorld(e.Point,-1),born=Time.unscaledTime,size=heavy?2.3f:1.35f,seed=comboHits*1.7f,colour=heavy?new Color(1,.95f,.7f):new Color(.62f,1,.38f)});
-            if(heavy)comboBursts.Add(new ComboBurst{at=ComboWorld(e.Point,-1),born=Time.unscaledTime+.05f,size=3.4f,seed=comboHits*.9f,colour=new Color(.25f,.9f,.2f)});
+            if(!ComboFxEnabled||match==null||!ComboFxReady())return;
+            var now=Time.unscaledTime;
+            if(e.Action=="COMBO"&&(e.Kind=="hit"||e.Kind=="slam"))
+            {
+                comboHits++;comboOwner=e.Actor;comboContextUntil=now+4;comboFocusHold=now+1.4f;
+                var action=match.Fighter(e.Actor).Configuration["COMBO"];var final=(int?)action.Source["finisherGroup"];
+                if(final==null){var top=0;foreach(var h in action.Hits.Values)top=Math.Max(top,h.Group);final=top;}
+                var heavy=e.Group>=final.Value||e.Kind=="slam";
+                comboShake=Mathf.Max(comboShake,heavy?1:.62f);
+                // mieszane reakcje: cios w górę wybija rywala w powietrze, prosty/boczny tylko podrywa i odpycha
+                var style="push";foreach(var h in action.Hits.Values)if(h.Group==e.Group){style=ArenaMatch.ComboHitStyle(h);break;}
+                var rise=style=="rise";
+                if(e.Target>=0&&e.Target<2){comboLift[e.Target]=1;comboLiftPower[e.Target]=heavy?.5f:rise?.44f:.12f;comboLiftTime[e.Target]=heavy?.42f:rise?.32f:.2f;}
+                comboBursts.Add(new ComboBurst{at=ComboWorld(e.Point,-1),born=now,size=heavy?2.3f:1.35f,seed=comboHits*1.7f,colour=heavy?new Color(1,.95f,.7f):new Color(.62f,1,.38f)});
+                if(heavy)ComboFxFinisher(ComboWorld(e.Point,-1),e.Target);
+            }
+            else if(now<comboContextUntil&&comboOwner>=0&&e.Kind=="slam"&&e.Actor==comboOwner)
+            {
+                // rzut / łamanie kończące serię: to jest finisher
+                ComboFxFinisher(ComboWorld(e.Point,-1),e.Target);comboContextUntil=now+2.5f;
+            }
+            else if(now<comboContextUntil&&comboOwner>=0&&e.Kind=="land"&&e.Actor!=comboOwner&&e.Actor>=0&&e.Actor<2&&actors[e.Actor])
+            {
+                // wyrzucony rywal uderza o ziemię
+                ComboFxFinisher(actors[e.Actor].transform.position+new Vector3(0,.5f,-1),e.Actor);comboContextUntil=0;
+            }
+        }
+        // Finisher: ziemia i obraz się trzęsą, duży rozbłysk w punkcie uderzenia i fala po ziemi pod rywalem.
+        void ComboFxFinisher(Vector3 at,int target)
+        {
+            var now=Time.unscaledTime;comboShake=1;comboQuake=1;comboFocusHold=now+1.1f;
+            comboBursts.Add(new ComboBurst{at=at,born=now,size=3.2f,seed=comboHits*.9f+1,colour=new Color(1,.93f,.62f)});
+            comboBursts.Add(new ComboBurst{at=at,born=now+.06f,size=4.6f,seed=comboHits*.5f+2,colour=new Color(.28f,.9f,.22f)});
+            var ground=target>=0&&target<2&&actors[target]?actors[target].transform.position:at;ground.y=.06f;ground.z=-1;
+            comboBursts.Add(new ComboBurst{at=ground,born=now+.02f,size=1,wide=6.5f,seed=3.3f,colour=new Color(.95f,.9f,.7f)});
+            comboBursts.Add(new ComboBurst{at=ground,born=now+.14f,size=1,wide=9f,seed=5.1f,colour=new Color(.5f,.75f,.4f)});
         }
         void ComboFxSpawnGhost(int side)
         {
@@ -94,7 +121,8 @@ namespace Braxhorn.Arena
                 actors[i].transform.position+=new Vector3(0,hop*comboLiftPower[i],0);
                 actors[i].transform.rotation=Quaternion.Euler(0,0,match.Fighter(i).Face*hop*Mathf.Min(.2f,comboLiftPower[i])*38)*actors[i].transform.rotation;
             }
-            comboFocus=Mathf.MoveTowards(comboFocus,active?1:0,dt/(active?.16f:.45f));
+            var focused=active||Time.unscaledTime<comboFocusHold; // arena zostaje przygaszona do końca finishera
+            comboFocus=Mathf.MoveTowards(comboFocus,focused?1:0,dt/(focused?.16f:.45f));
             Shader.SetGlobalFloat(ComboFocusId,comboFocus);
             if(active&&!match.Paused){comboGhostClock-=dt;if(comboGhostClock<=0){comboGhostClock=.055f;ComboFxSpawnGhost(side);}}
             var layer=gameObject.layer;
@@ -110,12 +138,13 @@ namespace Braxhorn.Arena
                 if(age>ComboBurstLife){comboBursts.RemoveAt(b);continue;}
                 if(age<0)continue;
                 comboBlock.Clear();comboBlock.SetColor(ComboColourId,burst.colour);comboBlock.SetFloat(ComboPhaseId,age/ComboBurstLife);comboBlock.SetFloat(ComboSeedId,burst.seed);
-                Graphics.DrawMesh(comboQuad,Matrix4x4.TRS(burst.at,Quaternion.identity,Vector3.one*burst.size),comboBurstMaterial,layer,matchCamera,0,comboBlock,false,false);
+                Graphics.DrawMesh(comboQuad,Matrix4x4.TRS(burst.at,Quaternion.identity,burst.wide>0?new Vector3(burst.wide,burst.wide*.2f,1):Vector3.one*burst.size),comboBurstMaterial,layer,matchCamera,0,comboBlock,false,false);
             }
             // wstrząs kamery; tło jest przypięte do kamery, więc drgają zawodnicy względem areny
-            comboShake=Mathf.MoveTowards(comboShake,0,dt*3.4f);
+            comboShake=Mathf.MoveTowards(comboShake,0,dt*3.4f);comboQuake=Mathf.MoveTowards(comboQuake,0,dt/.75f);
             var home=new Vector3(0,(float)(match.Floor-match.Height/2)*(3.25f/640/(float)match.Scale),-8);var power=comboShake*comboShake;var time=Time.unscaledTime;
-            matchCamera.transform.position=home+new Vector3((Mathf.PerlinNoise(time*37,.3f)-.5f)*.14f*power,(Mathf.PerlinNoise(.7f,time*41)-.5f)*.10f*power,0);
+            var quake=comboQuake*comboQuake;
+            matchCamera.transform.position=home+new Vector3((Mathf.PerlinNoise(time*37,.3f)-.5f)*(.14f*power+.10f*quake),(Mathf.PerlinNoise(.7f,time*41)-.5f)*.10f*power+Mathf.Sin(time*58)*.13f*quake,0);
         }
     }
 }
