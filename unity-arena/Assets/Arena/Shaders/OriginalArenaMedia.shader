@@ -40,7 +40,7 @@ Shader "Braxhorn/Original Arena Media"
                 a=LinearToGammaSpace(a);b=LinearToGammaSpace(b);
                 #endif
                 float3 c=saturate((lerp(a,b,_LoopBlend)*_Brightness-.5)*_Contrast+.5);
-                float grey=dot(c,float3(.299,.587,.114));c=lerp(c,lerp(c,float3(grey,grey,grey),.55)*float3(.26,.36,.30),_BraxFocus);
+                float grey=dot(c,float3(.299,.587,.114));c=lerp(c,lerp(c,float3(grey,grey,grey),.35)*.5,_BraxFocus);
                 #ifndef UNITY_COLORSPACE_GAMMA
                 c=GammaToLinearSpace(c);
                 #endif

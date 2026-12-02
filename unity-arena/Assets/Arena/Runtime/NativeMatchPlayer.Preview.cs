@@ -30,13 +30,15 @@ namespace Braxhorn.Arena
             Debug.Log("ARENA_UI_PREVIEW start "+Screen.width+"x"+Screen.height+" gamma="+(skin&&skin.GammaExact)+" error="+error);
             new GameObject("UI preview").AddComponent<PreviewHost>().StartCoroutine(PreviewRun());
         }
+        // > 0: walka w podglądzie idzie stałym krokiem (ms na klatkę), żeby klatki filmu dało się złożyć w prawdziwym tempie.
+        double previewStepMs;
         IEnumerator PreviewShot(string name)
         {
             yield return new WaitForEndOfFrame();
             // Bez modułu ScreenCapture: odczyt bufora ekranu po narysowaniu całej klatki (z interfejsem).
             var texture=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
             texture.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);texture.Apply(false);
-            File.WriteAllBytes(Path.Combine(previewDirectory,name+".png"),texture.EncodeToPNG());Destroy(texture);
+            File.WriteAllBytes(Path.Combine(previewDirectory,name+(name.StartsWith("fx-")?".jpg":".png")),name.StartsWith("fx-")?texture.EncodeToJPG(88):texture.EncodeToPNG());Destroy(texture);
             Debug.Log("ARENA_UI_PREVIEW "+name+" "+Screen.width+"x"+Screen.height+" screen="+(skin?skin.Current:"-"));
         }
         IEnumerator PreviewWait(float seconds){for(var t=0f;t<seconds;t+=Time.unscaledDeltaTime)yield return null;}
@@ -174,6 +176,26 @@ namespace Braxhorn.Arena
                     FighterLook.Apply(true,studioReflection);yield return PreviewWait(.5f);yield return PreviewShot("00-wyglad-po-"+who);
                 }
                 yield return PreviewShot(Name("start"));
+                // Propozycja efektu SUPER COMBO: od pozycji startowych (miejsce na odpychanie), stały krok 1/30 s - film w prawdziwym tempie.
+                if(i<2&&match.Player.Configuration.Has("COMBO"))
+                {
+                    ComboFxEnabled=true;Braxhorn.Arena.Domain.ArenaMatch.ComboDrive=.16;previewStepMs=1000/30d;previewHits=0;
+                    fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);yield return null;
+                    if(match.Press(0,Braxhorn.Arena.Domain.FightButton.Combo))
+                    {
+                        var frame=0;var after=0;
+                        while(frame<330&&after<45)
+                        {
+                            yield return PreviewShot("fx-"+who+"-"+(frame++).ToString("D3"));
+                            var busy=match.Player.ActionId=="COMBO"||match.Player.ComboApproach||match.Opponent.DownPhase!=null||match.Opponent.Height>0;
+                            if(!busy)after++;yield return null;
+                        }
+                        previewReport.Add(who+";COMBO Z EFEKTEM;klatki="+frame+";trafienia="+previewHits+";rywal_x_koniec="+(match.Opponent.X/match.Width).ToString("0.000",System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                    else previewReport.Add(who+";COMBO Z EFEKTEM;nie ruszyło");
+                    ComboFxEnabled=false;Braxhorn.Arena.Domain.ArenaMatch.ComboDrive=0;previewStepMs=0;
+                    yield return FightPreviewUntil(()=>FightPreviewFree,10);
+                }
                 // podejście na dystans ciosu
                 var face=match.Player.Face;fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(face);
                 yield return FightPreviewUntil(()=>Math.Abs(match.Opponent.X-match.Player.X)<match.Width*.16,6);
@@ -199,29 +221,20 @@ namespace Braxhorn.Arena
                         yield return FightPreviewUntil(()=>match.Player.Action!=action||!match.Player.Locked,6);
                         previewReport.Add(who+";"+label+(forward?"+PRZÓD":"")+";"+id+";trafienia="+previewHits+";bloki="+previewBlocks+";obrażenia="+previewDamage.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+";strefy="+previewRegions+";ciosy_w_animacji="+action.Hits.Count);
                     }
-                // COMBO: najpierw bez efektu (jak w obecnym APK), potem z proponowanym efektem SUPER COMBO (gęste klatki do filmu)
+                // COMBO bez efektu (jak w obecnym APK)
                 var has=match.Player.Configuration.Has("COMBO");var combo=false;
-                foreach(var fx in new[]{false,true})
+                yield return FightPreviewUntil(()=>FightPreviewFree,10);
+                fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);yield return null;
+                previewHits=0;previewBlocks=0;previewDamage=0;previewRegions="";
+                combo=has&&match.Press(0,Braxhorn.Arena.Domain.FightButton.Combo);
+                if(combo)
                 {
-                    if(fx&&i>1)break; // film efektu tylko dla dwóch pierwszych zawodników - reszta ma te same efekty
-                    yield return FightPreviewUntil(()=>FightPreviewFree,10);
-                    fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);yield return null;
-                    ComboFxEnabled=fx;Braxhorn.Arena.Domain.ArenaMatch.ComboDrive=fx?.16:0;previewHits=0;previewBlocks=0;previewDamage=0;previewRegions="";
-                    var started=has&&match.Press(0,Braxhorn.Arena.Domain.FightButton.Combo);if(!fx)combo=started;
-                    if(!started)continue;
                     yield return FightPreviewUntil(()=>match.Player.ActionId=="COMBO",5);
-                    var shots=0;var last=-1;var frame=0;
+                    var shots=0;var last=-1;
                     for(var t=0f;t<14&&match.Player.ActionId=="COMBO";t+=Time.unscaledDeltaTime)
-                    {
-                        if(fx){if(frame<260)yield return PreviewShot("fx-"+who+"-"+(frame++).ToString("D3"));}
-                        else if(previewHits!=last&&shots<8){last=previewHits;shots++;yield return PreviewShot(Name("COMBO-"+previewHits));}
-                        yield return null;
-                    }
-                    if(fx)for(var k=0;k<14&&frame<280;k++){yield return PreviewShot("fx-"+who+"-"+(frame++).ToString("D3"));yield return null;}
-                    else{yield return PreviewWait(.4f);yield return PreviewShot(Name("COMBO-koniec"));}
-                    if(fx)previewReport.Add(who+";COMBO Z EFEKTEM;klatki="+frame+";trafienia="+previewHits);
+                    {if(previewHits!=last&&shots<8){last=previewHits;shots++;yield return PreviewShot(Name("COMBO-"+previewHits));}yield return null;}
+                    yield return PreviewWait(.4f);yield return PreviewShot(Name("COMBO-koniec"));
                 }
-                ComboFxEnabled=false;Braxhorn.Arena.Domain.ArenaMatch.ComboDrive=0;
                 previewReport.Add(who+";COMBO;"+(has?(combo?"jest":"nie ruszyło"):"BRAK W DANYCH")+";trafienia="+previewHits+";obrażenia="+previewDamage.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+";ciosy_w_animacji="+(has?match.Player.Configuration["COMBO"].Hits.Count:0)+";rodzaje="+(has?string.Join(",",System.Linq.Enumerable.Select(System.Linq.Enumerable.OrderBy(match.Player.Configuration["COMBO"].Hits,h=>h.Key),h=>h.Value.Group+":"+((string)h.Value.Source?["reactionStyle"]??"-")+">"+Braxhorn.Arena.Domain.ArenaMatch.ComboHitStyle(h.Value)+(h.Value.Bone!=null?"/"+h.Value.Bone:""))):"")+";dystans_startowy="+gap.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture));
                 Debug.Log("ARENA_FIGHT_PREVIEW "+who+" done, report lines "+previewReport.Count);
                 File.WriteAllLines(Path.Combine(previewDirectory,"raport.csv"),previewReport);

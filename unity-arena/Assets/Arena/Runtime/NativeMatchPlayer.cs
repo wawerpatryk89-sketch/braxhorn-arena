@@ -183,7 +183,8 @@ namespace Braxhorn.Arena
             if(Input.GetKeyDown(KeyCode.Escape))TogglePause();ReadInput();
             var keys=new[]{KeyCode.J,KeyCode.K,KeyCode.U,KeyCode.I,KeyCode.L,KeyCode.Space,KeyCode.O,KeyCode.P};
             if(!spectating)for(var i=0;i<keys.Length;i++)if(Input.GetKeyDown(keys[i]))match.Press(0,(FightButton)i);
-            match.Advance(Math.Min(100,Time.unscaledDeltaTime*1000));Present();
+            var frameMs=previewStepMs>0?previewStepMs:Math.Min(100,Time.unscaledDeltaTime*1000);comboFrameMs=(float)frameMs;
+            match.Advance(frameMs);Present();
             if(match.Phase==MatchPhase.Complete&&!resultApplied&&!BeginReplay())CompleteMatch();
         }
         void ReadInput()
@@ -244,7 +245,7 @@ namespace Braxhorn.Arena
                 if(e.Kind=="hit"||e.Kind=="slam")status.text="TRAFIENIE · "+Display(match.Fighter(e.Actor).Configuration.Character)+" · "+e.Region+" · "+e.Damage;
             }
             if(challengeRun!=null)hud.text+="\n"+(challengeRun.Done?"✓ ":"")+challengeRun.Definition.Title+" "+challengeRun.Count+"/"+challengeRun.Definition.Goal;
-            blood?.Present(match,Math.Min(50,Time.unscaledDeltaTime*1000));
+            blood?.Present(match,Math.Min(50,previewStepMs>0?previewStepMs:Time.unscaledDeltaTime*1000));
             if(duel==null)CaptureReplay();
             ComboFxTick();
         }
