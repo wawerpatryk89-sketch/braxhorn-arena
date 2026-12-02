@@ -216,7 +216,7 @@ namespace Braxhorn.Arena
                     if(fx)previewReport.Add(who+";COMBO Z EFEKTEM;klatki="+frame+";trafienia="+previewHits);
                 }
                 ComboFxEnabled=false;Braxhorn.Arena.Domain.ArenaMatch.ComboDrive=0;
-                previewReport.Add(who+";COMBO;"+(has?(combo?"jest":"nie ruszyło"):"BRAK W DANYCH")+";trafienia="+previewHits+";obrażenia="+previewDamage.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+";ciosy_w_animacji="+(has?match.Player.Configuration["COMBO"].Hits.Count:0)+";dystans_startowy="+gap.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture));
+                previewReport.Add(who+";COMBO;"+(has?(combo?"jest":"nie ruszyło"):"BRAK W DANYCH")+";trafienia="+previewHits+";obrażenia="+previewDamage.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+";ciosy_w_animacji="+(has?match.Player.Configuration["COMBO"].Hits.Count:0)+";rodzaje="+(has?string.Join(",",System.Linq.Enumerable.Select(System.Linq.Enumerable.OrderBy(match.Player.Configuration["COMBO"].Hits,h=>h.Key),h=>h.Value.Group+":"+((string)h.Value.Source?["reactionStyle"]??"-")+">"+Braxhorn.Arena.Domain.ArenaMatch.ComboHitStyle(h.Value)+(h.Value.Bone!=null?"/"+h.Value.Bone:""))):"")+";dystans_startowy="+gap.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture));
                 Debug.Log("ARENA_FIGHT_PREVIEW "+who+" done, report lines "+previewReport.Count);
                 File.WriteAllLines(Path.Combine(previewDirectory,"raport.csv"),previewReport);
                 yield return FightPreviewUntil(()=>FightPreviewFree,8);

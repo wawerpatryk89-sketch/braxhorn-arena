@@ -102,6 +102,10 @@ namespace Braxhorn.Arena.Domain
         // trafieniu serii obaj zawodnicy przesuwają się w stronę rywala o ComboDrive × wysokość postaci
         // (atakujący wjeżdża w odpychanego, dystans ciosów zostaje). 0 = reguły oryginału v271 (testy zgodności).
         public static double ComboDrive;
+        // Rodzaj ciosu serii: "rise" = w górę (wybija), "side" = boczny, "push" = prosty (odpycha).
+        // Z danych ciosu (reactionStyle); gdy ich brak - co trzeci cios serii wybija, żeby seria była mieszana.
+        public static string ComboHitStyle(CombatHit hit)
+        {var style=(string)hit.Source?["reactionStyle"];return style=="rise"||style=="side"?style:style==null&&hit.Group%3==1?"rise":"push";}
         public const double StepMs = 1000.0 / 60;
         public MatchFighter Player { get; }
         public MatchFighter Opponent { get; private set; }
@@ -450,7 +454,8 @@ namespace Braxhorn.Arena.Domain
                 if(onset>0)z.Clock.Seek(z.Action.Starts[onset]);
                 if(combo&&ComboDrive>0)
                 {
-                    var away=Math.Sign(z.X-a.X);if(away==0)away=a.Face;var speed=away*WorldHeight*ComboDrive/.14;
+                    // cios w górę (podbródkowy, kolano) głównie wybija w powietrze - mniej odpycha; prosty i boczny odpychają
+                    var away=Math.Sign(z.X-a.X);if(away==0)away=a.Face;var speed=away*WorldHeight*ComboDrive*(ComboHitStyle(e.Hit)=="rise"?.4:1)/.14;
                     z.PushMs=140;z.PushSpeed=speed;a.PushMs=140;a.PushSpeed=speed;
                 }
                 if (!combo && z.RecoilCooldown <= 0) Recoil(z, e.Hit.Damage, push);

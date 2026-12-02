@@ -18,7 +18,7 @@ namespace Braxhorn.Arena
         readonly List<ComboBurst> comboBursts=new List<ComboBurst>();
         Material comboGhostMaterial,comboBurstMaterial;MaterialPropertyBlock comboBlock;Mesh comboQuad;
         float comboFocus,comboShake,comboGhostClock;int comboHits;
-        readonly float[] comboLift=new float[2],comboLiftPower=new float[2];float comboSlow;bool comboWasActive;
+        readonly float[] comboLift=new float[2],comboLiftPower=new float[2],comboLiftTime=new float[2];float comboSlow;bool comboWasActive;
         // Zwolnienie czasu po kończącym ciosie (tylko walka lokalna; pojedynek online ma własny zegar).
         float ComboFxTimeScale()
         {
@@ -56,7 +56,10 @@ namespace Braxhorn.Arena
             var last=e.Group>=final.Value;
             var heavy=last||e.Kind=="slam";
             comboShake=Mathf.Max(comboShake,heavy?1:.62f);
-            if(e.Target>=0&&e.Target<2){comboLift[e.Target]=1;comboLiftPower[e.Target]=heavy?.34f:.15f;}
+            // mieszane reakcje: cios w górę wybija rywala w powietrze, prosty/boczny tylko podrywa i odpycha
+            var style="push";foreach(var h in action.Hits.Values)if(h.Group==e.Group){style=ArenaMatch.ComboHitStyle(h);break;}
+            var rise=style=="rise";
+            if(e.Target>=0&&e.Target<2){comboLift[e.Target]=1;comboLiftPower[e.Target]=heavy?.5f:rise?.44f:.12f;comboLiftTime[e.Target]=heavy?.42f:rise?.32f:.2f;}
             if(heavy)comboSlow=.5f;
             comboBursts.Add(new ComboBurst{at=ComboWorld(e.Point,-1),born=Time.unscaledTime,size=heavy?2.3f:1.35f,seed=comboHits*1.7f,colour=heavy?new Color(1,.95f,.7f):new Color(.62f,1,.38f)});
             if(heavy)comboBursts.Add(new ComboBurst{at=ComboWorld(e.Point,-1),born=Time.unscaledTime+.05f,size=3.4f,seed=comboHits*.9f,colour=new Color(.25f,.9f,.2f)});
@@ -97,9 +100,9 @@ namespace Braxhorn.Arena
             for(var i=0;i<2;i++)
             {
                 if(comboLift[i]<=0||!actors[i])continue;
-                comboLift[i]=Mathf.MoveTowards(comboLift[i],0,dt/.24f);var p=1-comboLift[i];var hop=4*p*(1-p);
+                comboLift[i]=Mathf.MoveTowards(comboLift[i],0,dt/Mathf.Max(.1f,comboLiftTime[i]));var p=1-comboLift[i];var hop=4*p*(1-p);
                 actors[i].transform.position+=new Vector3(0,hop*comboLiftPower[i],0);
-                actors[i].transform.rotation=Quaternion.Euler(0,0,match.Fighter(i).Face*hop*comboLiftPower[i]*38)*actors[i].transform.rotation;
+                actors[i].transform.rotation=Quaternion.Euler(0,0,match.Fighter(i).Face*hop*Mathf.Min(.2f,comboLiftPower[i])*38)*actors[i].transform.rotation;
             }
             comboFocus=Mathf.MoveTowards(comboFocus,active?1:0,dt/(active?.16f:.45f));
             Shader.SetGlobalFloat(ComboFocusId,comboFocus);
