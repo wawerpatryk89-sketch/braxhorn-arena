@@ -26,6 +26,7 @@ Shader "Braxhorn/Original Arena Media"
             float4 _DoorMask;
             float _MaskEnabled;
             float _LoopBlend,_Brightness,_Contrast;
+            float _BraxFocus; // 0..1: przygaszenie areny podczas SUPER COMBO (propozycja efektu)
             struct v2f {float4 pos:SV_POSITION;float2 uv:TEXCOORD0;float2 tile:TEXCOORD1;};
             v2f vert(appdata_base v){v2f o;o.pos=UnityObjectToClipPos(v.vertex);o.uv=_UvRect.xy+v.texcoord.xy*_UvRect.zw;o.tile=float2(v.texcoord.x,1-v.texcoord.y);return o;}
             fixed4 frag(v2f i):SV_Target
@@ -39,6 +40,7 @@ Shader "Braxhorn/Original Arena Media"
                 a=LinearToGammaSpace(a);b=LinearToGammaSpace(b);
                 #endif
                 float3 c=saturate((lerp(a,b,_LoopBlend)*_Brightness-.5)*_Contrast+.5);
+                float grey=dot(c,float3(.299,.587,.114));c=lerp(c,lerp(c,float3(grey,grey,grey),.55)*float3(.26,.36,.30),_BraxFocus);
                 #ifndef UNITY_COLORSPACE_GAMMA
                 c=GammaToLinearSpace(c);
                 #endif

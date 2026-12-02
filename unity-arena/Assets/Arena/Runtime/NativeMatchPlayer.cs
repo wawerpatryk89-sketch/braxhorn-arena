@@ -135,7 +135,7 @@ namespace Braxhorn.Arena
         IEnumerator LoadMatch(string player,string opponent,double hp,bool intro=true)
         {
             loading=true;resultApplied=false;error=null;CloseMenuOverlays();var requestId=++generation;
-            ResetReplay();
+            ResetReplay();ComboFxReset();
             matchRecordId=Guid.NewGuid().ToString("N");
             ReleaseControls();match=null;selection.SetActive(false);controls.SetActive(false);resultPanel.SetActive(false);hud.text="WCZYTYWANIE…";
             ClearActors();yield return null;yield return Resources.UnloadUnusedAssets();
@@ -238,6 +238,7 @@ namespace Braxhorn.Arena
                 blood?.Hit(e,match);
                 HudEvent(e);
                 if(previewDirectory!=null)FightPreviewEvent(e);
+                ComboFxEvent(e);
                 if(!match.Training&&(e.Kind=="hit"||e.Kind=="slam"||e.Kind=="swing"||e.Kind=="block"||e.Kind=="step"||e.Kind=="land"))replay.Sound(e);
                 if(e.Kind.StartsWith("objective:",StringComparison.Ordinal))NoteChallenge(e.Kind.Substring(10));
                 if(e.Kind=="hit"||e.Kind=="slam")status.text="TRAFIENIE · "+Display(match.Fighter(e.Actor).Configuration.Character)+" · "+e.Region+" · "+e.Damage;
@@ -245,6 +246,7 @@ namespace Braxhorn.Arena
             if(challengeRun!=null)hud.text+="\n"+(challengeRun.Done?"✓ ":"")+challengeRun.Definition.Title+" "+challengeRun.Count+"/"+challengeRun.Definition.Goal;
             blood?.Present(match,Math.Min(50,Time.unscaledDeltaTime*1000));
             if(duel==null)CaptureReplay();
+            ComboFxTick();
         }
         void RefreshFightControls(CombatConfiguration config)
         {
