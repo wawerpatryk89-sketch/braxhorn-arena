@@ -40,6 +40,7 @@ namespace Braxhorn.Arena.Domain
         internal string Buffered, PendingPair;
         internal int PendingPairFrame;
         internal bool ApproachingCombo;
+        public bool ComboApproach => ApproachingCombo;
         internal AttackLedger Ledger = new AttackLedger();
         internal readonly HashSet<int> CleanComboGroups = new HashSet<int>();
         internal readonly HashSet<int> SoundGroups = new HashSet<int>();
@@ -97,6 +98,10 @@ namespace Braxhorn.Arena.Domain
     // logical screen, not Unity physics. Rendering is a read-only consumer.
     public sealed partial class ArenaMatch
     {
+        // Propozycja „SUPER COMBO” (właściciel 2.12.2026: „każdy cios odpycha przeciwnika”): po każdym czystym
+        // trafieniu serii obaj zawodnicy przesuwają się w stronę rywala o ComboDrive × wysokość postaci
+        // (atakujący wjeżdża w odpychanego, dystans ciosów zostaje). 0 = reguły oryginału v271 (testy zgodności).
+        public static double ComboDrive;
         public const double StepMs = 1000.0 / 60;
         public MatchFighter Player { get; }
         public MatchFighter Opponent { get; private set; }
@@ -443,6 +448,11 @@ namespace Braxhorn.Arena.Domain
                 else reaction=Reaction(z,fallback,e.Contact.Region,out rate);
                 Start(z, reaction, true); z.ReactionRate = rate;
                 if(onset>0)z.Clock.Seek(z.Action.Starts[onset]);
+                if(combo&&ComboDrive>0)
+                {
+                    var away=Math.Sign(z.X-a.X);if(away==0)away=a.Face;var speed=away*WorldHeight*ComboDrive/.14;
+                    z.PushMs=140;z.PushSpeed=speed;a.PushMs=140;a.PushSpeed=speed;
+                }
                 if (!combo && z.RecoilCooldown <= 0) Recoil(z, e.Hit.Damage, push);
             }
             Emit("hit", a, z, e.Hit, e.Contact,e.Action.Id);

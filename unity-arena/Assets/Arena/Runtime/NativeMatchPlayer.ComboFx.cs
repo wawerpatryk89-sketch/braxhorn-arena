@@ -18,12 +18,20 @@ namespace Braxhorn.Arena
         readonly List<ComboBurst> comboBursts=new List<ComboBurst>();
         Material comboGhostMaterial,comboBurstMaterial;MaterialPropertyBlock comboBlock;Mesh comboQuad;
         float comboFocus,comboShake,comboGhostClock;int comboHits;
+        readonly float[] comboLift=new float[2],comboLiftPower=new float[2];float comboSlow;bool comboWasActive;
+        UnityEngine.UI.Text comboBanner;float comboBannerAt;
+        // Zwolnienie czasu po kończącym ciosie (tylko walka lokalna; pojedynek online ma własny zegar).
+        float ComboFxTimeScale()
+        {
+            if(!ComboFxEnabled||comboSlow<=0)return 1;
+            comboSlow-=Time.unscaledDeltaTime;return .3f;
+        }
         static readonly int ComboFocusId=Shader.PropertyToID("_BraxFocus"),ComboColourId=Shader.PropertyToID("_Color"),ComboPhaseId=Shader.PropertyToID("_Phase"),ComboSeedId=Shader.PropertyToID("_Seed");
         const float ComboGhostLife=.32f,ComboBurstLife=.34f;
 
         void ComboFxReset()
         {
-            comboFocus=0;comboShake=0;comboHits=0;comboBursts.Clear();Shader.SetGlobalFloat(ComboFocusId,0);
+            comboFocus=0;comboShake=0;comboHits=0;comboBursts.Clear();Shader.SetGlobalFloat(ComboFocusId,0);comboSlow=0;comboWasActive=false;comboLift[0]=comboLift[1]=0;if(comboBanner){Destroy(comboBanner.gameObject);comboBanner=null;}
             foreach(var g in comboGhosts)g.born=-10;
         }
         bool ComboFxReady()
@@ -49,6 +57,8 @@ namespace Braxhorn.Arena
             var last=e.Group>=final.Value;
             var heavy=last||e.Kind=="slam";
             comboShake=Mathf.Max(comboShake,heavy?1:.62f);
+            if(e.Target>=0&&e.Target<2){comboLift[e.Target]=1;comboLiftPower[e.Target]=heavy?.34f:.15f;}
+            if(heavy)comboSlow=.5f;
             comboBursts.Add(new ComboBurst{at=ComboWorld(e.Point,-1),born=Time.unscaledTime,size=heavy?2.3f:1.35f,seed=comboHits*1.7f,colour=heavy?new Color(1,.95f,.7f):new Color(.62f,1,.38f)});
             if(heavy)comboBursts.Add(new ComboBurst{at=ComboWorld(e.Point,-1),born=Time.unscaledTime+.05f,size=3.4f,seed=comboHits*.9f,colour=new Color(.25f,.9f,.2f)});
         }
@@ -74,9 +84,42 @@ namespace Braxhorn.Arena
         {
             if(match==null||!ComboFxEnabled||!ComboFxReady()){if(comboFocus>0)ComboFxReset();return;}
             var dt=Mathf.Min(.05f,Time.unscaledDeltaTime);var side=-1;
-            for(var i=0;i<2;i++)if(match.Fighter(i).ActionId=="COMBO")side=i;
+            for(var i=0;i<2;i++)if(match.Fighter(i).ActionId=="COMBO"||match.Fighter(i).ComboApproach)side=i;
             var active=side>=0&&match.Phase==MatchPhase.Fighting;
             if(!active)comboHits=0;
+            // wejście: napis i rozbłysk przy atakującym w chwili startu serii
+            if(active&&!comboWasActive)
+            {
+                var start=actors[side]?actors[side].transform.position+new Vector3(0,1.1f,-1):Vector3.zero;
+                comboBursts.Add(new ComboBurst{at=start,born=Time.unscaledTime,size=3f,seed=2.1f,colour=new Color(.3f,.95f,.25f)});
+                if(skin&&skin.Current=="hud")
+                {
+                    if(comboBanner)Destroy(comboBanner.gameObject);
+                    var style=new Newtonsoft.Json.Linq.JObject{["font"]="Teko",["weight"]=700,["size"]=86,["color"]="rgb(196, 255, 120)",["italic"]=true,["letterSpacing"]=2,["shadow"]="rgb(16, 110, 12) 0px 4px 0px"};
+                    comboBanner=skin.Label("SUPER COMBO",new Newtonsoft.Json.Linq.JArray(skin.Size.x/2-340,skin.Size.y*.33f-55,680,110),style,TextAnchor.MiddleCenter);
+                    comboBanner.horizontalOverflow=HorizontalWrapMode.Overflow;comboBanner.text="SUPER COMBO";comboBannerAt=Time.unscaledTime;
+                }
+            }
+            comboWasActive=active;
+            if(comboBanner)
+            {
+                var t=Time.unscaledTime-comboBannerAt;
+                if(t>.95f){Destroy(comboBanner.gameObject);comboBanner=null;}
+                else
+                {
+                    var grow=t<.14f?Mathf.Lerp(1.7f,1,t/.14f):1+Mathf.Max(0,t-.6f)*.5f;var alpha=t<.08f?t/.08f:t>.6f?1-(t-.6f)/.35f:1;
+                    var c=comboBanner.color;c.a=Mathf.Clamp01(alpha);comboBanner.color=c;
+                    var baseScale=86f/Mathf.Max(1,comboBanner.fontSize);comboBanner.rectTransform.localScale=new Vector3(baseScale*grow,baseScale*grow,1);
+                }
+            }
+            // podbicie trafionego: krótki skok i odchylenie po każdym ciosie serii
+            for(var i=0;i<2;i++)
+            {
+                if(comboLift[i]<=0||!actors[i])continue;
+                comboLift[i]=Mathf.MoveTowards(comboLift[i],0,dt/.24f);var p=1-comboLift[i];var hop=4*p*(1-p);
+                actors[i].transform.position+=new Vector3(0,hop*comboLiftPower[i],0);
+                actors[i].transform.rotation=Quaternion.Euler(0,0,match.Fighter(i).Face*hop*comboLiftPower[i]*38)*actors[i].transform.rotation;
+            }
             comboFocus=Mathf.MoveTowards(comboFocus,active?1:0,dt/(active?.16f:.45f));
             Shader.SetGlobalFloat(ComboFocusId,comboFocus);
             if(active&&!match.Paused){comboGhostClock-=dt;if(comboGhostClock<=0){comboGhostClock=.055f;ComboFxSpawnGhost(side);}}

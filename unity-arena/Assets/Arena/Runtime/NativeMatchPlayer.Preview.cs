@@ -200,7 +200,7 @@ namespace Braxhorn.Arena
                     if(fx&&i>1)break; // film efektu tylko dla dwóch pierwszych zawodników - reszta ma te same efekty
                     yield return FightPreviewUntil(()=>FightPreviewFree,10);
                     fightPreviewInput=new Braxhorn.Arena.Domain.FightInput(0);yield return null;
-                    ComboFxEnabled=fx;previewHits=0;previewBlocks=0;previewDamage=0;previewRegions="";
+                    ComboFxEnabled=fx;Braxhorn.Arena.Domain.ArenaMatch.ComboDrive=fx?.16:0;previewHits=0;previewBlocks=0;previewDamage=0;previewRegions="";
                     var started=has&&match.Press(0,Braxhorn.Arena.Domain.FightButton.Combo);if(!fx)combo=started;
                     if(!started)continue;
                     yield return FightPreviewUntil(()=>match.Player.ActionId=="COMBO",5);
@@ -215,7 +215,7 @@ namespace Braxhorn.Arena
                     else{yield return PreviewWait(.4f);yield return PreviewShot(Name("COMBO-koniec"));}
                     if(fx)previewReport.Add(who+";COMBO Z EFEKTEM;klatki="+frame+";trafienia="+previewHits);
                 }
-                ComboFxEnabled=false;
+                ComboFxEnabled=false;Braxhorn.Arena.Domain.ArenaMatch.ComboDrive=0;
                 previewReport.Add(who+";COMBO;"+(has?(combo?"jest":"nie ruszyło"):"BRAK W DANYCH")+";trafienia="+previewHits+";obrażenia="+previewDamage.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+";ciosy_w_animacji="+(has?match.Player.Configuration["COMBO"].Hits.Count:0)+";dystans_startowy="+gap.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture));
                 Debug.Log("ARENA_FIGHT_PREVIEW "+who+" done, report lines "+previewReport.Count);
                 File.WriteAllLines(Path.Combine(previewDirectory,"raport.csv"),previewReport);
