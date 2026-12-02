@@ -19,7 +19,6 @@ namespace Braxhorn.Arena
         Material comboGhostMaterial,comboBurstMaterial;MaterialPropertyBlock comboBlock;Mesh comboQuad;
         float comboFocus,comboShake,comboGhostClock;int comboHits;
         readonly float[] comboLift=new float[2],comboLiftPower=new float[2];float comboSlow;bool comboWasActive;
-        UnityEngine.UI.Text comboBanner;float comboBannerAt;
         // Zwolnienie czasu po kończącym ciosie (tylko walka lokalna; pojedynek online ma własny zegar).
         float ComboFxTimeScale()
         {
@@ -31,7 +30,7 @@ namespace Braxhorn.Arena
 
         void ComboFxReset()
         {
-            comboFocus=0;comboShake=0;comboHits=0;comboBursts.Clear();Shader.SetGlobalFloat(ComboFocusId,0);comboSlow=0;comboWasActive=false;comboLift[0]=comboLift[1]=0;if(comboBanner){Destroy(comboBanner.gameObject);comboBanner=null;}
+            comboFocus=0;comboShake=0;comboHits=0;comboBursts.Clear();Shader.SetGlobalFloat(ComboFocusId,0);comboSlow=0;comboWasActive=false;comboLift[0]=comboLift[1]=0;
             foreach(var g in comboGhosts)g.born=-10;
         }
         bool ComboFxReady()
@@ -87,31 +86,13 @@ namespace Braxhorn.Arena
             for(var i=0;i<2;i++)if(match.Fighter(i).ActionId=="COMBO"||match.Fighter(i).ComboApproach)side=i;
             var active=side>=0&&match.Phase==MatchPhase.Fighting;
             if(!active)comboHits=0;
-            // wejście: napis i rozbłysk przy atakującym w chwili startu serii
+            // wejście: rozbłysk przy atakującym w chwili startu serii (bez napisu - właściciel 2.12 02:43: żadnego napisu)
             if(active&&!comboWasActive)
             {
                 var start=actors[side]?actors[side].transform.position+new Vector3(0,1.1f,-1):Vector3.zero;
                 comboBursts.Add(new ComboBurst{at=start,born=Time.unscaledTime,size=3f,seed=2.1f,colour=new Color(.3f,.95f,.25f)});
-                if(skin&&skin.Current=="hud")
-                {
-                    if(comboBanner)Destroy(comboBanner.gameObject);
-                    var style=new Newtonsoft.Json.Linq.JObject{["font"]="Teko",["weight"]=700,["size"]=86,["color"]="rgb(196, 255, 120)",["italic"]=true,["letterSpacing"]=2,["shadow"]="rgb(16, 110, 12) 0px 4px 0px"};
-                    comboBanner=skin.Label("SUPER COMBO",new Newtonsoft.Json.Linq.JArray(skin.Size.x/2-340,skin.Size.y*.33f-55,680,110),style,TextAnchor.MiddleCenter);
-                    comboBanner.horizontalOverflow=HorizontalWrapMode.Overflow;comboBanner.text="SUPER COMBO";comboBannerAt=Time.unscaledTime;
-                }
             }
             comboWasActive=active;
-            if(comboBanner)
-            {
-                var t=Time.unscaledTime-comboBannerAt;
-                if(t>.95f){Destroy(comboBanner.gameObject);comboBanner=null;}
-                else
-                {
-                    var grow=t<.14f?Mathf.Lerp(1.7f,1,t/.14f):1+Mathf.Max(0,t-.6f)*.5f;var alpha=t<.08f?t/.08f:t>.6f?1-(t-.6f)/.35f:1;
-                    var c=comboBanner.color;c.a=Mathf.Clamp01(alpha);comboBanner.color=c;
-                    var baseScale=86f/Mathf.Max(1,comboBanner.fontSize);comboBanner.rectTransform.localScale=new Vector3(baseScale*grow,baseScale*grow,1);
-                }
-            }
             // podbicie trafionego: krótki skok i odchylenie po każdym ciosie serii
             for(var i=0;i<2;i++)
             {
